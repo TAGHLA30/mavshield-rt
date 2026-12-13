@@ -10,3 +10,5 @@ qnxvm/
 # raw samples of repeated runs: large, and the summaries are enough
 results/runs/*/benchmark_samples.csv
 results/runs/*/BENCHMARK.md
+results/final/runs/*/benchmark_samples.csv
+results/final/runs/*/BENCHMARK.md

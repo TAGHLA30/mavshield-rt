@@ -128,34 +128,35 @@ gateway down; the totals are written when the gateway stops.
 
 ## Results
 
-### On QNX 8.0 (QEMU/KVM virtual machine)
+All numbers below were measured on 13 Dec 2026 with the same build of the code.
+They are in [results/final/](results/final/).
 
-Full tables: [detection](results/qnx/RESULTS.md) and
-[latency benchmark](results/qnx/BENCHMARK.md).
+### On QNX 8.0 (QEMU/KVM virtual machine, not real hardware)
 
-- 75 of 75 scripted attacks detected (15 attack types, 5 flights each).
-- 0 false alarms in 5 clean flights (449 ground station messages).
-- The same evaluation with the detector in a separate process (`-m`): 75/75,
-  0 false alarms ([table](results/qnx_isolated/RESULTS.md)).
-- The drone executed 0 attack commands, and all 5 attacked flights still finished.
+- 75 of 75 scripted attacks detected (15 attack types, 5 flights each), 0 false
+  alarms in 5 clean flights (444 ground station messages)
+  ([table](results/final/qnx/RESULTS.md)).
+- With the detector in a separate process (`-m`): 75/75, 0 false alarms (442
+  messages) ([table](results/final/qnx_isolated/RESULTS.md)).
+- The drone executed 0 attack commands, and all attacked flights still finished.
 - Flood of 10,000 messages/s: no real HEARTBEAT or position message lost;
-  end-to-end p99 0.79 ms (median of 3 runs), worst 1.6 ms. With `-m`: p99
-  0.99 ms, worst 2.3 ms.
-- Inside the gateway, under a flood of 100,000 messages: 99% within 30 µs, worst
-  0.25 ms. With `-m`: 53 µs and 0.26 ms.
+  end-to-end p99 0.74 ms (median of 3 runs), worst 1.4 ms. With `-m`: p99
+  1.04 ms, worst 1.6 ms ([table](results/final/COMPARISON.md)).
+- Inside the gateway, under a flood of 100,000 messages: 99% within 31 µs, worst
+  0.25 ms. With `-m`: 58 µs and 0.24 ms.
 
-![Latency under flood on QNX](results/qnx/latency_flood.svg)
+![Latency under flood on QNX](results/final/qnx/latency_flood.svg)
 
-These are **virtual machine** numbers with QEMU user networking and no real-time
-priority set. They are not a timing guarantee, and we do **not** claim constant
-processing time. We measure timing predictability on QNX 8.0; real hardware is
-still to be measured.
+These are **virtual machine** numbers with QEMU user networking. They are not a
+timing guarantee, and we do **not** claim constant processing time. We measure
+timing predictability on QNX 8.0; real hardware is still to be measured.
 
 ### On Linux (same PC, no virtual machine)
 
-[Detection](results/RESULTS.md) (75/75, 0 false alarms) and
-[latency](results/BENCHMARK.md). Do not compare the two directly: the QNX numbers
-include the virtual machine and its network.
+75/75 attacks, 0 false alarms in 5 clean flights (436 messages)
+([table](results/final/linux/RESULTS.md)). Latency is in the
+[comparison table](results/final/COMPARISON.md). Do not use it to say which
+system is faster: the QNX numbers include the virtual machine and its network.
 
 The attacks were written by the same team as the detectors, on a simulator. A
 high detection rate here does **not** mean the gateway stops every real attack.
@@ -224,19 +225,19 @@ behaves like `resmgr_attach()` there. Everything else is portable POSIX C.
 # cat /dev/mavshield
 uptime_s 11
 flight_state MISSION
-detector_pid 19095574
+detector_pid 16068630
 detector_restarts 0
 gcs_received 3036
-gcs_forwarded 178
+gcs_forwarded 180
 gcs_bad 0
 gcs_dropped 0
 drone_received 218
 drone_forwarded 199
 drone_bad 0
 drone_dropped 19
-blocked 2858
+blocked 2856
 alerts 2
-block RATE_LIMIT 2838
+block RATE_LIMIT 2836
 block FORCED_ARM_DISARM 1
 block DISARM_IN_FLIGHT 19
 alert GPS_JUMP 1
@@ -280,13 +281,14 @@ p99 end-to-end latency (median of 3 runs):
 
 | Load inside the VM | Test | Priorities on | All equal (`-P 0`) |
 |---|---|---|---|
-| idle | attack + normal | 790 µs | 677 µs |
-| 4 busy loops | normal | 430 µs | 4.9 s, messages lost |
-| 4 busy loops | attack + normal | 338 µs | 8.9 s, messages lost |
+| idle | attack + normal | 742 µs | 760 µs |
+| 4 busy loops | normal | 398 µs | 5.4 s; 737 of 4,200 messages lost |
+| 4 busy loops | attack + normal | 256 µs | 8.8 s; 1,986 of 4,200 messages lost |
 
-On an idle system priorities gave **no improvement**. They matter when other
-programs want the CPU. Full table, with the Linux numbers:
-[results/COMPARISON.md](results/COMPARISON.md).
+With priorities on, no real message was lost in any case. On an idle system we
+see **no clear difference**: which setup was faster changed between our test
+sessions. Priorities matter when other programs want the CPU. Full table, with
+the Linux numbers: [results/final/COMPARISON.md](results/final/COMPARISON.md).
 
 We found one bug this way: with the logger below priority 10, busy programs kept
 it from ever running, so events were not written. It now runs at 10.
@@ -318,7 +320,7 @@ make qnx                      # qcc -> build/qnx-x86_64/mavshield
 scripts/qnx_vm.sh start       # build the image with mkqnximage and boot it
 scripts/qnx_vm.sh deploy      # copy the gateway and the training log
 scripts/qnx_vm.sh bench       # 4 latency tests -> results/qnx/
-scripts/qnx_vm.sh eval        # attack evaluation -> results/qnx/
+scripts/qnx_vm.sh eval        # attack evaluation -> results/qnx/ (new files)
 ```
 
 Try it by hand: open a shell with `scripts/qnx_vm.sh ssh`, then
@@ -376,7 +378,8 @@ latency measured. We did not reproduce these papers or compare against them.
 ## Limitations
 
 - Signing is off unless you give `-k`. Without it, "main ground station" means
-  the first address seen (kept until 30 s of silence). An attacker who speaks
+  the first address that sends a valid MAVLink message (kept until 30 s of
+  silence). An attacker who speaks
   first, or who forges the operator's IP address and port, passes the source
   check.
 - The drone link is trusted. A fake drone could lie about the flight state.
@@ -390,9 +393,6 @@ latency measured. We did not reproduce these papers or compare against them.
   ground station before use.
 - Tested with our simulators only: no ArduPilot SITL, no real drone, and QNX
   only in a virtual machine.
-- The result tables were measured before the last small fix (operator role only
-  after a valid message). After it we ran `sim/junk_first.py` and a short attack
-  evaluation (15/15) on QNX.
 - The unit tests run on Linux. On QNX we ran the benchmark, the attack
   evaluation and a signed flight.
 - Without `-m` the detectors run in the same process as the parser. With `-m`,

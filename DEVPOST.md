@@ -58,9 +58,11 @@ On QNX 8.0 in a QEMU virtual machine:
 - 75 of 75 scripted attacks detected, 0 false alarms in 5 clean flights.
 - The drone executed 0 attack commands, and all attacked flights still finished.
 - Flood of 10,000 messages/s: no real HEARTBEAT or position message lost,
-  end-to-end p99 0.79 ms.
-- With the CPU kept busy by other programs: p99 0.34 ms with QNX priorities,
-  about 9 seconds without them.
+  end-to-end p99 0.74 ms.
+- Under attack, with the CPU also kept busy by four other programs: p99 0.26 ms
+  with QNX priorities, about 9 seconds and lost messages without them (a
+  synthetic test).
+- A crashed or frozen detector process is restarted during flight.
 
 These use our own simulators and attack scripts. They are virtual machine
 numbers, not a timing guarantee, and not real hardware.

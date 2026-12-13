@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Summarise repeated benchmark runs.
 
-Reads results/runs/<setup>_<number>/benchmark.csv and writes
-results/COMPARISON.md with the median of the runs, and the range of p99.
+Reads <folder>/runs/<setup>_<number>/benchmark.csv and writes
+<folder>/COMPARISON.md (folder: first argument, default results/) with the median of the runs, and the range of p99.
 """
 import csv
 import glob
 import os
 import statistics
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETUPS = [("qnx_prio", "QNX, priorities on (QEMU VM, not hardware)"),
@@ -19,10 +20,12 @@ SETUPS = [("qnx_prio", "QNX, priorities on (QEMU VM, not hardware)"),
 TESTS = ("normal", "high_traffic", "attack_only", "attack_normal")
 
 
+BASE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "results")
+
+
 def load(setup):
     runs = {}
-    for path in sorted(glob.glob(os.path.join(ROOT, "results", "runs", f"{setup}_*",
-                                              "benchmark.csv"))):
+    for path in sorted(glob.glob(os.path.join(BASE, "runs", f"{setup}_*", "benchmark.csv"))):
         with open(path) as f:
             for row in csv.DictReader(f):
                 runs.setdefault(row["test"], []).append(row)
@@ -35,9 +38,7 @@ def main():
              "HEARTBEAT and GLOBAL_POSITION_INT). The QNX numbers include QEMU and its "
              "user-mode network, so they must **not** be used to say which system is faster.",
              "", "\"4 busy loops\" are four shell loops at the default priority inside the "
-             "2-CPU VM: artificial load, to see what the thread priorities do. The other "
-             "QNX rows were measured with the logger thread at priority 8, the loaded "
-             "rows after it was raised to 10.",
+             "2-CPU VM: a synthetic load, to see what the thread priorities do.",
              "", "| Test | Setup | Runs | avg µs | p95 µs | p99 µs (lowest–highest) | max µs "
              "(worst run) | Lost | Blocked |", "|---|---|---|---|---|---|---|---|---|"]
     data = {key: load(key) for key, _ in SETUPS}
@@ -59,7 +60,7 @@ def main():
                 cells = ["–"] * 5
             lines.append(f"| {test} | {title} | {len(rows)} | " + " | ".join(cells) +
                          f" | {blocked} |")
-    with open(os.path.join(ROOT, "results", "COMPARISON.md"), "w") as f:
+    with open(os.path.join(BASE, "COMPARISON.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))
 

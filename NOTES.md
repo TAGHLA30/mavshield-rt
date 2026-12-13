@@ -29,39 +29,42 @@ Unit tests (43), including the policy cases, bad signatures and old timestamps.
 
 ## 2. Test results
 
-QEMU VM, not hardware. Latest runs:
+**Current numbers: results/final/** (13 Dec 2026, 17:32-18:23 GMT, final code:
+all detectors, -m, priorities, junk fix). QNX is a QEMU VM, not hardware.
 
-- Attack evaluation: 75/75, 0 false alarms in 5 clean flights (449 messages);
-  with -m: 75/75, 0 false alarms (444 messages).
-- Inside the gateway under flood: p99 30.0 us, max 247.8 us; with -m: p99
-  52.8 us, max 263.3 us.
-- End-to-end benchmark, 3 runs each: results/COMPARISON.md. attack_normal p99:
-  790 us (one process), 994 us (-m), 227 us (Linux, no VM).
-- results/qnx/BENCHMARK.md is an older single run (before the logger thread).
-- Linux: 43 tests pass.
+- Build clean; 43 Linux tests pass.
+- QNX attack evaluation: 75/75, 0 false alarms in 5 clean flights (444
+  messages). With -m: 75/75, 0 (442). Linux: 75/75, 0 (436).
+- Inside the gateway under flood: QNX p99 31.2 us, max 249.2; -m p99 57.7, max
+  239.7; Linux p99 5.3, max 114.5.
+- End to end, 3 runs each, attack_normal p99: QNX 742 us, -m 1038 us, Linux
+  213 us. See results/final/COMPARISON.md.
+- Signed flight, junk-first flight, crash, freeze and emergency tests: passed.
 
-### /dev/mavshield on QNX: real output (13 Dec 2026, final program, -m)
+The other folders in results/ come from earlier builds (see results/README.md).
+
+### /dev/mavshield on QNX: real output (final code, -m)
 
 Attack during the mission: forced disarm, GPS jump, log request, flood of 3000.
 
 ```
-nr--r--r--  1 root root 0 2026-12-13 16:51 /dev/mavshield
+nr--r--r--  1 root root 0 2026-12-13 18:21 /dev/mavshield
 ---
 uptime_s 11
 flight_state MISSION
-detector_pid 19095574
+detector_pid 16068630
 detector_restarts 0
 gcs_received 3036
-gcs_forwarded 178
+gcs_forwarded 180
 gcs_bad 0
 gcs_dropped 0
 drone_received 218
 drone_forwarded 199
 drone_bad 0
 drone_dropped 19
-blocked 2858
+blocked 2856
 alerts 2
-block RATE_LIMIT 2838
+block RATE_LIMIT 2836
 block FORCED_ARM_DISARM 1
 block DISARM_IN_FLIGHT 19
 alert GPS_JUMP 1
@@ -75,19 +78,19 @@ permissions: no)`. No security policy is loaded on this VM, so the call behaves
 like resmgr_attach(). Writing is refused by our own open handler, because file
 modes do not stop root.
 
-### Separate detector process: real output
+### Separate detector process: real output (final code)
 
 ```
-[supervisor] detector started, pid 4947990
-[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
-[supervisor] detector pid 4947990 died (signal 11), restarting
-[supervisor] detector started, pid 5087254
-[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
-[supervisor] detector does not answer, killing pid 5087254
-[BLOCKED] DETECTOR_DOWN msg=76 command=400 sys=255 from 10.0.2.2:36562
-[supervisor] detector pid 5087254 died (signal 9), restarting
-[supervisor] detector started, pid 5181462
-[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
+[supervisor] detector started, pid 16162838
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:58690
+[supervisor] detector pid 16162838 died (signal 11), restarting
+[supervisor] detector started, pid 16302102
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:58690
+[supervisor] detector does not answer, killing pid 16302102
+[BLOCKED] DETECTOR_DOWN msg=76 command=400 sys=255 from 10.0.2.2:58690
+[supervisor] detector pid 16302102 died (signal 9), restarting
+[supervisor] detector started, pid 16396310
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:58690
 [quarantine] blocked=4 alerts=0
 [quarantine] FORCED_ARM_DISARM=3
 [quarantine] DETECTOR_DOWN=1
@@ -96,8 +99,8 @@ modes do not stop root.
 The first restart followed `kill -SEGV`, the second `kill -STOP`.
 
 ```
-LAND with frozen detector: FORWARDED after 101 ms
-RTL with frozen detector: FORWARDED after 115 ms
+LAND with frozen detector: FORWARDED after 123 ms
+RTL with frozen detector: FORWARDED after 121 ms
 DISARM with frozen detector: blocked
 ```
 
@@ -124,13 +127,14 @@ logger was `READY` but never ran: nothing reached slog2 and the gateway hung on
 exit. Fixed (logger 10, lifted to the safety priority on shutdown) and checked
 with the same test.
 
-**Measurements** (median of 3 runs, QEMU VM, not hardware; full table in
-results/COMPARISON.md):
+**Measurements** (final code, median of 3 runs, QEMU VM, not hardware; full
+table in results/final/COMPARISON.md):
 
-- Idle VM: priorities made **no improvement** (attack_normal p99 790 us with,
-  677 us without).
-- VM with 4 busy loops: p99 430 us (normal) and 338 us (attack_normal) with
-  priorities; 4.9 s and 8.9 s without, and real messages were lost.
+- Idle VM: **no clear difference** (attack_normal p99 742 us with priorities,
+  760 us without; an earlier session had 790 and 677).
+- VM with 4 busy loops: p99 398 us (normal) and 256 us (attack_normal) with
+  priorities; 5.4 s and 8.8 s without, with 737 and 1986 of 4200 critical
+  messages lost.
 
 ### Fixed: junk packets could take the operator role
 
@@ -155,20 +159,17 @@ bytes sent back to the junk sender: 21
 [gcs] TIMEOUT waiting for: drone heartbeat
 ```
 
-QNX, fixed binary:
+QNX, fixed binary (run again with the final build):
 
 ```
 gateway on QNX 8.0 in QEMU/KVM, user networking
 operator flight ok: True
 bytes sent back to the junk sender: 0
-[proxy] DRONE peer is 10.0.2.2:52871
-[proxy] GCS peer is 10.0.2.2:60982
-[proxy] GCS: forwarded=32 bad=1 dropped=0
-[proxy] DRONE: forwarded=222 bad=1 dropped=24
+[proxy] DRONE peer is 10.0.2.2:58267
+[proxy] GCS peer is 10.0.2.2:54533
+[proxy] GCS: forwarded=30 bad=1 dropped=0
+[proxy] DRONE: forwarded=208 bad=1 dropped=19
 [quarantine] blocked=0 alerts=0
-
-Regression on QNX after the fix (1 attacked flight, 5 clean): 15/15, 0 false
-alarms. The published results in results/ are from the build before this fix.
 ```
 
 This does **not** stop UDP address spoofing.
