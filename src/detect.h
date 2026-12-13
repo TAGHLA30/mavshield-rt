@@ -26,6 +26,7 @@ typedef enum {
     R_REPLAY,
     R_UNKNOWN_SOURCE,
     R_BAD_SIGNATURE,
+    R_DETECTOR_DOWN,
     /* alerts: reported, but the message is not held. Keep them last. */
     R_GPS_JUMP,
     R_ANOMALY,
@@ -58,6 +59,9 @@ reason_t detect_drone_msg(detector_t *d, const mavlink_message_t *msg,
 /* `source` identifies the sender's address; `primary` = main ground station. */
 reason_t detect_gcs_msg(detector_t *d, const mavlink_message_t *msg,
                         uint64_t source, int primary, int64_t now_ms);
+/* Used when the detector process is not there: only the operator's emergency
+ * commands and messages that change nothing may pass. */
+reason_t detect_fail_closed(const mavlink_message_t *msg, int primary);
 /* The learned detector. Returns R_ANOMALY (an alert) or R_ALLOW. */
 reason_t detect_anomaly(detector_t *d, const mavlink_message_t *msg);
 const char *reason_name(reason_t r);

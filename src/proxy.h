@@ -9,6 +9,8 @@ typedef struct {
     uint16_t gcs_port;    /* UDP port the GCS sends to */
     uint16_t drone_port;  /* UDP port the drone sends to */
     int verbose;          /* print one line per forwarded message */
+    int isolated;         /* QNX: detectors in a separate process (-m) */
+    const char *self;     /* path of this program */
     int priority;         /* safety thread priority on QNX; 0 = keep default */
     const char *baseline_log;   /* normal-flight CSV to learn from, or NULL */
     const char *latency_csv;    /* histogram of GCS-side latency, or NULL */

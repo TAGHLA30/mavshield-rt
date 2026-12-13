@@ -53,6 +53,11 @@ size_t status_format(char *out, size_t size, int64_t now_ms)
     size_t len = 0;
     append(out, size, &len, "uptime_s %lld\n", (long long)((now_ms - s.start_ms) / 1000));
     append(out, size, &len, "flight_state %s\n", flight_state_name(s.state));
+    if (s.detector_pid || s.detector_restarts)
+        append(out, size, &len, "detector_pid %d\ndetector_restarts %u\n",
+               s.detector_pid, s.detector_restarts);
+    else
+        append(out, size, &len, "detector in-process\n");
     append_link(out, size, &len, "gcs", &s.gcs);
     append_link(out, size, &len, "drone", &s.drone);
     append(out, size, &len, "blocked %llu\n", (unsigned long long)s.blocked);

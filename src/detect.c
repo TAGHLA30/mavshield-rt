@@ -268,6 +268,13 @@ reason_t detect_anomaly(detector_t *d, const mavlink_message_t *msg)
     return baseline_observe(&d->baseline, msg->msgid) ? R_ANOMALY : R_ALLOW;
 }
 
+reason_t detect_fail_closed(const mavlink_message_t *msg, int primary)
+{
+    if (primary && (is_emergency(msg) || !is_write(msg->msgid)))
+        return R_ALLOW;
+    return R_DETECTOR_DOWN;
+}
+
 int reason_is_alert(reason_t r)
 {
     return r >= R_GPS_JUMP;
@@ -279,7 +286,7 @@ const char *reason_name(reason_t r)
         "ALLOW", "RATE_LIMIT", "SPOOFED_DRONE_ID", "NO_TELEMETRY",
         "FORCED_ARM_DISARM", "DISARM_IN_FLIGHT", "FLIGHT_TERMINATION",
         "UNSAFE_MODE_CHANGE", "TAKEOFF_IN_FLIGHT",
-        "CONFIG_IN_FLIGHT", "REPLAY", "UNKNOWN_SOURCE", "BAD_SIGNATURE", "GPS_JUMP",
+        "CONFIG_IN_FLIGHT", "REPLAY", "UNKNOWN_SOURCE", "BAD_SIGNATURE", "DETECTOR_DOWN", "GPS_JUMP",
         "ANOMALY", "EMERGENCY_DURING_TAKEOFF"
     };
     return names[r];

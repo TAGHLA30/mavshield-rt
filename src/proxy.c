@@ -10,6 +10,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@
 #include <ardupilotmega/mavlink.h>
 
 #include "detect.h"
+#include "engine.h"
 #include "eventlog.h"
 #include "latency.h"
 #include "logger.h"
@@ -48,7 +50,6 @@ typedef struct {
 
 static const char *const side_name[] = { "GCS", "DRONE" };
 
-static detector_t detector;
 static quarantine_t quarantine;
 static latency_t latency;    /* GCS side: the security path */
 
@@ -77,6 +78,7 @@ static int open_udp(uint16_t port)
         close(fd);
         return -1;
     }
+    fcntl(fd, F_SETFD, FD_CLOEXEC);     /* not for the detector process */
     /* Room for bursts, so a flood does not push out good packets. */
     int rcvbuf = 1 << 20;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
@@ -137,19 +139,18 @@ static void inspect(link_t *in, link_t *out, side_t side,
 
     if (side == SIDE_DRONE) {
         /* Alerts are reported; telemetry still goes to the operator. */
-        reason_t alert = detect_drone_msg(&detector, msg, now);
+        reason_t alert = engine_drone(msg, now).reason;
         if (alert != R_ALLOW)
             quarantine_add(&quarantine, alert, msg, "drone", now);
     } else {
         uint64_t source = (uint64_t)ntohl(from->sin_addr.s_addr) << 16 |
                           ntohs(from->sin_port);
-        reason_t reason = detect_gcs_msg(&detector, msg, source, primary, now);
+        verdict_t verdict = engine_gcs(msg, source, primary, now);
+        reason_t reason = verdict.reason;
         char name[32];
         snprintf(name, sizeof name, "%s:%u", inet_ntoa(from->sin_addr),
                  (unsigned)ntohs(from->sin_port));
-        /* Rate-limited messages would only hide the normal pattern. */
-        if (reason != R_RATE_LIMIT &&
-            detect_anomaly(&detector, msg) != R_ALLOW)
+        if (verdict.anomaly)
             quarantine_add(&quarantine, R_ANOMALY, msg, name, now);
         if (reason != R_ALLOW) {
             quarantine_add(&quarantine, reason, msg, name, now);
@@ -163,7 +164,7 @@ static void inspect(link_t *in, link_t *out, side_t side,
 static void print_state_changes(void)
 {
     static flight_state_t last = FS_UNKNOWN;
-    flight_state_t s = flight_state(&detector.flight, now_ms());
+    flight_state_t s = engine_state(now_ms());
     if (s != last) {
         char text[64];
         snprintf(text, sizeof text, "flight state %s -> %s",
@@ -186,7 +187,8 @@ static void publish_status(const link_t *links, int64_t start_ms)
     }
     s.blocked = quarantine.blocked;
     memcpy(s.by_reason, quarantine.count, sizeof s.by_reason);
-    s.state = flight_state(&detector.flight, now_ms());
+    s.state = engine_state(now_ms());
+    engine_info(&s.detector_pid, &s.detector_restarts);
     s.start_ms = start_ms;
     status_publish(&s);
 }
@@ -255,21 +257,12 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
 {
     link_t links[2];
     memset(links, 0, sizeof links);
-    detect_init(&detector);
     if (cfg->key_file) {
         if (signing_load(cfg->key_file) < 0)
             return -1;
         printf("[signing] GCS messages must be signed\n");
     }
     latency_init(&latency);
-    if (cfg->baseline_log) {
-        long n = baseline_load(&detector.baseline, cfg->baseline_log);
-        if (n < 0) {
-            fprintf(stderr, "no usable training data in %s\n", cfg->baseline_log);
-            return -1;
-        }
-        printf("[baseline] learned %ld transitions from %s\n", n, cfg->baseline_log);
-    }
     if (quarantine_open(&quarantine, cfg->quarantine_log) < 0)
         return -1;
 
@@ -286,6 +279,9 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
         return -1;
     eventlog_write(EVENT_INFO, "gateway started, signing %s",
                    signing_enabled() ? "required" : "not required");
+    engine_config_t engine = { cfg->isolated, cfg->self, cfg->baseline_log };
+    if (engine_start(&engine) != 0)
+        return -1;
 
     printf("[proxy] listening: GCS side udp/%u, drone side udp/%u\n",
            (unsigned)cfg->gcs_port, (unsigned)cfg->drone_port);
@@ -324,6 +320,7 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
                             cfg->verbose);
     }
 
+    engine_stop();
     uint64_t lost = logger_stop();
     if (lost)
         printf("[logger] %llu lines dropped (queue full)\n", (unsigned long long)lost);

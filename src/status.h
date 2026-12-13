@@ -23,6 +23,8 @@ typedef struct {
     uint64_t blocked;
     uint64_t by_reason[R_COUNT];  /* blocked messages and alerts */
     flight_state_t state;
+    int detector_pid;             /* 0: detectors run in this process */
+    unsigned detector_restarts;
     int64_t start_ms;             /* monotonic time when the gateway started */
 } status_t;
 

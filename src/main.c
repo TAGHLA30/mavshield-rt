@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "engine.h"
 #include "proxy.h"
 #include "rt.h"
 
@@ -29,7 +30,7 @@ static int parse_port(const char *s, uint16_t *out)
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-s file] [-S file] [-P prio] [-v]\n"
+            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-s file] [-S file] [-P prio] [-m] [-v]\n"
             "  -g  UDP port for the ground station (default 14550)\n"
             "  -d  UDP port for the drone          (default 14560)\n"
             "  -b  learn normal traffic from this CSV (drone_sim.py --log)\n"
@@ -39,6 +40,7 @@ static void usage(const char *prog)
             "  -s  security event log (default mavshield-events.log; QNX uses slog2)\n"
             "  -S  write the status text to this file every second\n"
             "  -P  QNX: priority of the safety thread (default 20, 0 = no priorities)\n"
+            "  -m  QNX: run the detectors in a separate, supervised process\n"
             "  -v  print every forwarded message\n",
             prog);
 }
@@ -49,8 +51,10 @@ int main(int argc, char **argv)
                            .event_log = "mavshield-events.log",
                            .priority = PRIO_SAFETY };
     int opt;
+    const char *detector_name = NULL;   /* set in the detector process */
+    cfg.self = argv[0];
 
-    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:s:S:P:vh")) != -1) {
+    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:s:S:P:D:mvh")) != -1) {
         switch (opt) {
         case 'g':
             if (parse_port(optarg, &cfg.gcs_port) == 0)
@@ -86,6 +90,12 @@ int main(int argc, char **argv)
             usage(argv[0]);
             return 2;
         }
+        case 'm':
+            cfg.isolated = 1;
+            break;
+        case 'D':
+            detector_name = optarg;
+            break;
         case 'q':
             cfg.quarantine_log = optarg;
             break;
@@ -99,6 +109,13 @@ int main(int argc, char **argv)
     }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
+
+#ifdef __QNX__
+    if (detector_name)
+        return detector_main(detector_name, cfg.baseline_log);
+#else
+    (void)detector_name;
+#endif
 
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);

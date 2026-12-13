@@ -70,6 +70,7 @@ class Flight:
             elif option == "-l":
                 self.fetch["latency.csv"], value = value, "latency.csv"
             args += [option, value]
+        args += shlex.split(os.environ.get("MAVSHIELD_EXTRA", ""))  # e.g. "-m"
         script = (f"cd {shlex.quote(REMOTE_DIR)} && rm -f q.csv latency.csv && "
                   f"{{ ./mavshield {shlex.join(args)} & p=$!; read x; "
                   "kill -INT $p; wait $p; }")
