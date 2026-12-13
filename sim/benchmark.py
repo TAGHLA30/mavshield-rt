@@ -218,7 +218,9 @@ def markdown(rows, details, seconds, where):
               f"{HIGH_DRONE_RATE} telemetry messages/s from the drone and "
               f"{HIGH_GCS_RATE}/s from the ground station. \"Not read\" = packets "
               "lost in the operating system before the gateway read them.",
-              "`attack_only` has no legitimate traffic, so it has no latency.", "",
+              "`attack_only` has no legitimate traffic, so it has no latency.",
+              "A quiet system can show higher latency than a busy one, probably "
+              "because a sleeping CPU must wake up first (not verified).", "",
               "## Per message type", "",
               "| Test | Message | Count | min µs | avg µs | p95 µs | p99 µs | max µs |",
               "|---|---|---|---|---|---|---|---|"]

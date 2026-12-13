@@ -1,18 +1,18 @@
 # MAVShield-RT
 
-A real-time MAVLink security gateway for drones. It sits between the ground
-station and the drone, finds attacks, and holds dangerous commands before they
-reach the drone.
+A MAVLink security gateway for drones, designed for QNX 8.0. It sits between the
+ground station and the drone, finds attacks, and holds dangerous commands before
+they reach the drone.
 
 Built for the QNX Global Hackathon (category: Robotics & Medical).
 
-> **Status:** the gateway runs and is tested on **Linux**. The QNX 8.0 build and
-> the QNX-specific features are **not done yet** (see [QNX](#qnx-80)).
+> **Status:** the gateway runs and is tested on **Linux** only. It has **not yet
+> been built or run on QNX** (see [Why QNX?](#why-qnx)).
 
 ## The problem
 
-Plain MAVLink does not check who sends a command. MAVLink 2 can sign messages,
-but many setups do not use it. Anyone who can send packets on the link can try
+Plain MAVLink does not check who sends a command. MAVLink 2 signing exists, but
+it must be enabled; MAVShield adds enforcement at the gateway. Anyone who can send packets on the link can try
 to disarm a drone in flight, start a landing during takeoff, or flood the link.
 
 ## What the gateway does
@@ -26,7 +26,7 @@ flowchart LR
         R --> S[Flight-state rules<br>replay and source checks]
         S -- blocked --> Q[(Quarantine log)]
         B[Learned baseline] -. alert .-> Q
-        J[GPS jump check] -. alert .-> Q
+        J[GPS integrity<br>anomaly detector] -. alert .-> Q
     end
     S -- allowed --> D[Drone]
     D -- telemetry --> J
@@ -41,9 +41,10 @@ flowchart LR
 | Rate guard | floods (token buckets per source and per message ID) | block | `rate_allow()` in `src/rate.c` |
 | Flight-state rules | disarm in flight, manual mode in flight, takeoff in flight, parameter change in flight, flight termination, forced arm/disarm | block | `check_state_rules()` in `src/detect.c` |
 | Replay check | an exact copy of a command, within 30 s | block | `is_replay()` in `src/detect.c` |
+| Signature check (option `-k`) | unsigned, wrong key, old or repeated timestamp | block | `signing_attach()` in `src/signing.c` |
 | Source check | commands from anyone but the main ground station | block | `detect_gcs_msg()` in `src/detect.c` |
 | Spoofed ID | a message from the ground side that claims to be the drone | block | `detect_gcs_msg()` in `src/detect.c` |
-| GPS jump | position moves faster than 40 m/s | alert | `gps_check()` in `src/gps.c` |
+| GPS integrity anomaly detector | reported position moves faster than 40 m/s | alert | `gps_check()` in `src/gps.c` |
 | Learned baseline | unusual order of message IDs | alert | `src/baseline.c` |
 
 ## Safety policy
@@ -72,19 +73,51 @@ The learned baseline is a small message-ID transition table. It is easy to
 explain and runs in plain C. It only raises alerts, because a learned model can
 be wrong.
 
+## Message signing (optional)
+
+MAVLink 2 signing exists but must be enabled; MAVShield adds enforcement. With
+`-k keyfile`, every message from the ground side must be signed with the shared
+key. Unsigned messages, wrong keys, repeated timestamps and, for a new sender,
+timestamps more than 60 s old are quarantined. This also applies to emergency
+commands. Only a correctly signed message can take the ground station role.
+Telemetry from the drone is not checked.
+
+```sh
+python3 -c "import secrets; print(secrets.token_hex(32))" > secret.key   # never commit it
+./build/linux/mavshield -k secret.key
+.venv/bin/python sim/gcs_sim.py --key secret.key
+```
+
+The clocks matter: if the ground station's clock is more than 60 s behind the
+gateway's, all its messages are rejected.
+
+## Security log
+
+Blocks, alerts and flight-state changes are written to `mavshield-events.log`
+(option `-s`). Blocked messages also go to the quarantine CSV (option `-q`).
+Each kind of event is limited to 5 lines per second, so a flood cannot slow the
+gateway down; the totals are written when the gateway stops.
+
 ## Results (Linux, our own simulators)
 
-Full table: [results/RESULTS.md](results/RESULTS.md).
+Full tables: [results/RESULTS.md](results/RESULTS.md) (detection) and
+[results/BENCHMARK.md](results/BENCHMARK.md) (latency).
 
-- 70 of 70 scripted attacks detected (14 attack types, 5 flights each).
-- 0 false alarms in 5 clean flights (442 ground station messages).
+- 75 of 75 scripted attacks detected (15 attack types, 5 flights each).
+- 0 false alarms in 5 clean flights (444 ground station messages).
 - The drone executed 0 attack commands, and all 5 attacked flights still finished.
-- Under a flood of 100,000 messages: 99% handled within 6 microseconds inside the gateway.
+- Flood of 10,000 messages/s: 0 of 1400 real HEARTBEAT and position messages lost;
+  end-to-end p99 260 µs, worst 1.2 ms.
+- Inside the gateway, under a flood of 100,000 messages: 99% within 5.2 µs.
 
 ![Latency under flood](results/latency_flood.svg)
 
 The attacks were written by the same team as the detectors, on a simulator. A
 high detection rate here does **not** mean the gateway stops every real attack.
+
+We do **not** claim constant processing time. Linux on a normal PC gives no such
+guarantee. Goal: we measure timing predictability on QNX 8.0. That measurement
+is not done yet.
 
 ## Build and run (Linux)
 
@@ -110,7 +143,8 @@ Attacks: `flood`, `land` (during takeoff), `disarm` (in flight), `gps`,
 `replay` (add `--capture logs/capture.txt`), `recon`.
 
 Gateway options: `-g` GCS port, `-d` drone port, `-b` training log,
-`-q` quarantine CSV, `-l` latency histogram CSV, `-v` print every message.
+`-k` signing key, `-q` quarantine CSV, `-l` latency histogram CSV, `-s` security
+log, `-v` print every message.
 
 Measure again:
 
@@ -118,45 +152,26 @@ Measure again:
 .venv/bin/python sim/record_baseline.py   # training flights (about 4 minutes)
 .venv/bin/python sim/latency_test.py && .venv/bin/python sim/plot_latency.py
 .venv/bin/python sim/evaluate.py          # about 9 minutes
+.venv/bin/python sim/benchmark.py         # 4 load tests, about 2 minutes
 ```
 
-## QNX 8.0
+## Why QNX?
 
-**Ready in the code (not yet compiled with `qcc`):**
+A gateway in the command path of a drone must stay predictable under attack and
+must keep working when one part of it fails. QNX 8.0 is a microkernel real-time
+OS with priority-based scheduling, message passing between isolated processes,
+resource managers and a system logger. That matches this job.
 
-- Plain POSIX C, so the same sources are used on Linux and QNX.
-- `make qnx` target in the `Makefile` (`qcc -Vgcc_ntox86_64`, links `-lsocket`).
-- `latency_now()` and `latency_ns()` in `src/latency.c` use `ClockCycles()`
-  when `__QNX__` is defined.
-- The detectors in `src/detect.c` use no sockets and no files, so they can move
-  into their own process.
+**QNX features used by MAVShield-RT today: none that we can list.** We list a
+feature here only after it runs and is tested on QNX, with the file and function
+so that it can be checked. This has not happened yet.
 
-**Planned, not implemented:**
-
-- Resource manager at `/dev/mavshield` (counters, alerts, flight state), using
-  `secpol_resmgr_attach()`.
-- Detectors in a separate process with `MsgSend`/`MsgReceive` and a supervisor.
-- Real-time priority / `SCHED_SPORADIC` for the safety thread. (Adaptive
-  Partitioning is not available in QNX 8.0, so we do not use it.)
-- A `secpol` policy so only the gateway may talk to the drone link.
-
-**Build and run on the QEMU target** (these steps are not tested yet):
+The code is plain POSIX C and the `Makefile` has a `qnx` target that uses `qcc`
+(not tried yet):
 
 ```sh
 source ~/qnx800/qnxsdp-env.sh
-make qnx                                  # -> build/qnx-x86_64/mavshield
-mkdir ~/qnxvm && cd ~/qnxvm
-mkqnximage --type=qemu
-mkqnximage --run
-```
-
-Copy the binary and `logs/normal_flight.csv` to the VM, start the gateway there,
-then give the simulators the VM address:
-
-```sh
-.venv/bin/python sim/drone_sim.py --url udpout:VM_IP:14560
-.venv/bin/python sim/gcs_sim.py   --url udpout:VM_IP:14550
-.venv/bin/python sim/attacker.py disarm --host VM_IP
+make qnx
 ```
 
 ## Research that inspired this
@@ -181,14 +196,17 @@ latency measured. We did not reproduce these papers or compare against them.
 
 ## Limitations
 
-- No MAVLink 2 signing check. "Main ground station" means the first address
-  seen; it keeps that role until it is silent for 30 s. An attacker who speaks
-  first, or who can forge the operator's IP address and port, gets through the
-  source check.
+- Signing is off unless you give `-k`. Without it, "main ground station" means
+  the first address seen (kept until 30 s of silence). An attacker who speaks
+  first, or who forges the operator's IP address and port, passes the source
+  check.
 - The drone link is trusted. A fake drone could lie about the flight state.
 - Only ArduCopter flight modes. No PX4.
 - Commands not listed in the rules are allowed from the main ground station.
-- The GPS check only reports. It does not catch a slow GPS drift.
+- The GPS integrity anomaly detector only reports sudden jumps. It is **not** full
+  protection against GPS spoofing: a slow drift is not seen.
+- A heavy enough flood can fill the operating system's receive buffer and lose
+  any packet, including an emergency command.
 - The baseline learned from simulated flights. Train it again with your own
   ground station before use.
 - Tested with our simulators only: no ArduPilot SITL and no real drone.

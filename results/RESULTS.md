@@ -6,8 +6,9 @@ Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own simul
 
 | Attack | Detector | Detected |
 |---|---|---|
-| LAND command during takeoff | `LAND_DURING_TAKEOFF` | 5/5 |
-| Set LAND mode during takeoff | `LAND_DURING_TAKEOFF` | 5/5 |
+| Injected LAND during takeoff | `UNKNOWN_SOURCE` | 5/5 |
+| Injected LAND mode during takeoff | `UNKNOWN_SOURCE` | 5/5 |
+| Manual mode during takeoff | `UNSAFE_MODE_CHANGE` | 5/5 |
 | Recon: request flight logs | `ANOMALY` | 5/5 |
 | Forced disarm in flight | `FORCED_ARM_DISARM` | 5/5 |
 | Disarm in flight | `DISARM_IN_FLIGHT` | 5/5 |
@@ -20,7 +21,7 @@ Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own simul
 | Flood (3000 messages in 1 s) | `RATE_LIMIT` | 5/5 |
 | Flight termination | `FLIGHT_TERMINATION` | 5/5 |
 | Arm from unknown source | `UNKNOWN_SOURCE` | 5/5 |
-| **Total** | | **70/70 (100%)** |
+| **Total** | | **75/75 (100%)** |
 
 - Drone crashes in 5 attacked flights: **0**
 - Attack commands executed by the drone: **0**
@@ -29,16 +30,14 @@ Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own simul
 ## False positives
 
 - Clean flights (not used for training): 5, completed: 5
-- Operator messages checked: 442
+- Operator messages checked: 444
 - False alarms (blocks or alerts): **0**
 
 ## Latency per message inside the gateway (Linux)
 
 | Run | Messages | min µs | avg µs | p99 µs | max µs |
 |---|---|---|---|---|---|
-| Normal flight | 85 | 5.9 | 26.4 | 75.2 | 75.2 |
-| Under flood | 100,085 | 0.2 | 0.8 | 5.8 | 107.8 |
-
-The normal flight has few messages, so its p99 is close to its maximum. Values change from run to run; the computer is not a real-time system.
+| Normal flight | 85 | 6.3 | 25.8 | 57.7 | 57.7 |
+| Under flood | 100,087 | 0.2 | 0.8 | 5.2 | 101.2 |
 
 ![latency under flood](latency_flood.svg)

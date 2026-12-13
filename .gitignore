@@ -6,3 +6,4 @@ logs/*
 !logs/normal_flight.csv
 *.key
 *.log
+qnxvm/

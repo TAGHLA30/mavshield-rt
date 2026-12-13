@@ -1,19 +1,21 @@
 {
   "normal": {
     "messages": 85.0,
-    "min_us": 5.9,
-    "avg_us": 26.4,
-    "p99_us": 75.2,
-    "max_us": 75.2,
+    "min_us": 6.3,
+    "avg_us": 25.8,
+    "p95_us": 48.9,
+    "p99_us": 57.7,
+    "max_us": 57.7,
     "flood_sent": 0,
     "operator_flight_ok": true
   },
   "flood": {
-    "messages": 100085.0,
+    "messages": 100087.0,
     "min_us": 0.2,
     "avg_us": 0.8,
-    "p99_us": 5.8,
-    "max_us": 107.8,
+    "p95_us": 1.2,
+    "p99_us": 5.2,
+    "max_us": 101.2,
     "flood_sent": 100000,
     "operator_flight_ok": true
   }

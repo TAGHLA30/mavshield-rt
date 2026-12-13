@@ -17,9 +17,8 @@ rm -f logs/quarantine.csv logs/capture.txt
 | 0:30–0:50 | Start gateway and drone, then `gcs_sim.py --alt 40` | "This is a normal flight. Arm, takeoff, mission. Nothing is blocked." |
 | 0:50–1:10 | While it climbs: `attacker.py land` | "Now an attacker sends LAND during takeoff. Blocked, because it is not the pilot. The pilot's own LAND is never blocked." |
 | 1:10–1:30 | In mission: `attacker.py disarm` | "Now a forced disarm in the air. Without a guard, the drone falls. Here it is blocked." |
-| 1:30–1:50 | `attacker.py replay --capture logs/capture.txt`, then `attacker.py gps` | "A replayed command is blocked. A GPS jump raises an alert." |
+| 1:30–1:50 | `attacker.py replay --capture logs/capture.txt`, then `attacker.py gps` | "A replayed command is blocked. A sudden GPS jump raises an alert." |
 | 1:50–2:10 | `attacker.py flood`, show the mission still running | "Thousands of messages per second. The rate guard stops them. The pilot can still land." |
-| 2:10–2:25 | **[QNX TODO]** `cat /dev/mavshield` on QNX | "On QNX, the gateway shows its status as a device file." |
 | 2:25–2:40 | `results/latency_flood.svg` and the results table | "In our test on Linux, 99 percent of messages take less than 6 microseconds under flood." |
 | 2:40–2:45 | GitHub link | "MAVShield-RT. Thank you." |
 
@@ -39,5 +38,6 @@ Timing tips:
   `UNKNOWN_SOURCE` (still blocked).
 - Practice two times before you record.
 
-**Not ready yet:** the `cat /dev/mavshield` part needs the QNX step. If QNX is
-not ready, remove that row. Never show Linux and say it is QNX.
+**Not ready yet:** this script shows Linux. The hackathon needs QNX, so record
+again after the QNX port and add a QNX scene at 2:10. Never show Linux and say
+it is QNX.
