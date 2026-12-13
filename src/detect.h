@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+#include "baseline.h"
 #include "flight.h"
 #include "gps.h"
 #include "rate.h"
@@ -27,6 +28,7 @@ typedef enum {
     R_UNKNOWN_SOURCE,
     /* alerts: reported, but the message is not held */
     R_GPS_JUMP,
+    R_ANOMALY,
     R_COUNT
 } reason_t;
 
@@ -43,6 +45,7 @@ typedef struct {
     flight_t flight;
     gps_t gps;
     rate_t rate;
+    baseline_t baseline;
     seen_t seen[REPLAY_SLOTS];  /* last accepted commands */
     unsigned next_seen;
 } detector_t;
@@ -54,6 +57,8 @@ reason_t detect_drone_msg(detector_t *d, const mavlink_message_t *msg,
 /* `source` identifies the sender's address; `primary` = main ground station. */
 reason_t detect_gcs_msg(detector_t *d, const mavlink_message_t *msg,
                         uint64_t source, int primary, int64_t now_ms);
+/* The learned detector. Returns R_ANOMALY (an alert) or R_ALLOW. */
+reason_t detect_anomaly(detector_t *d, const mavlink_message_t *msg);
 const char *reason_name(reason_t r);
 
 #endif

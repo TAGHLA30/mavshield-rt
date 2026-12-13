@@ -36,6 +36,8 @@ def heartbeat(sysid):
 class GatewayCase(unittest.TestCase):
     """A running gateway with one socket on each side."""
 
+    extra_args = []
+
     def setUp(self):
         gcs_port, drone_port = free_port(), free_port()
         folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
@@ -44,10 +46,11 @@ class GatewayCase(unittest.TestCase):
         self.gcs_addr = ("127.0.0.1", gcs_port)
         self.drone_addr = ("127.0.0.1", drone_port)
         self.proc = subprocess.Popen(
-            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path],
+            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path, *self.extra_args],
             stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.stop)
-        self.assertIn("listening", self.proc.stdout.readline())
+        while "listening" not in (line := self.proc.stdout.readline()):
+            self.assertTrue(line, "gateway stopped during startup")
         self.gcs, self.drone = udp_socket(), udp_socket()
         self.addCleanup(self.gcs.close)
         self.addCleanup(self.drone.close)

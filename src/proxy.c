@@ -133,10 +133,14 @@ static void inspect(link_t *in, link_t *out, side_t side,
         uint64_t source = (uint64_t)ntohl(from->sin_addr.s_addr) << 16 |
                           ntohs(from->sin_port);
         reason_t reason = detect_gcs_msg(&detector, msg, source, primary, now);
+        char name[32];
+        snprintf(name, sizeof name, "%s:%u", inet_ntoa(from->sin_addr),
+                 (unsigned)ntohs(from->sin_port));
+        /* Rate-limited messages would only hide the normal pattern. */
+        if (reason != R_RATE_LIMIT &&
+            detect_anomaly(&detector, msg) != R_ALLOW)
+            quarantine_add(&quarantine, R_ANOMALY, msg, name, now);
         if (reason != R_ALLOW) {
-            char name[32];
-            snprintf(name, sizeof name, "%s:%u", inet_ntoa(from->sin_addr),
-                     (unsigned)ntohs(from->sin_port));
             quarantine_add(&quarantine, reason, msg, name, now);
             return;
         }
@@ -196,6 +200,14 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
     link_t links[2];
     memset(links, 0, sizeof links);
     detect_init(&detector);
+    if (cfg->baseline_log) {
+        long n = baseline_load(&detector.baseline, cfg->baseline_log);
+        if (n < 0) {
+            fprintf(stderr, "no usable training data in %s\n", cfg->baseline_log);
+            return -1;
+        }
+        printf("[baseline] learned %ld transitions from %s\n", n, cfg->baseline_log);
+    }
     if (quarantine_open(&quarantine, cfg->quarantine_log) < 0)
         return -1;
 

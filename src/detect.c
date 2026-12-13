@@ -178,6 +178,7 @@ void detect_init(detector_t *d)
     memset(d, 0, sizeof *d);
     flight_init(&d->flight);
     rate_init(&d->rate);
+    baseline_init(&d->baseline);
 }
 
 reason_t detect_drone_msg(detector_t *d, const mavlink_message_t *msg,
@@ -216,13 +217,19 @@ reason_t detect_gcs_msg(detector_t *d, const mavlink_message_t *msg,
     return R_ALLOW;
 }
 
+reason_t detect_anomaly(detector_t *d, const mavlink_message_t *msg)
+{
+    return baseline_observe(&d->baseline, msg->msgid) ? R_ANOMALY : R_ALLOW;
+}
+
 const char *reason_name(reason_t r)
 {
     static const char *const names[R_COUNT] = {
         "ALLOW", "RATE_LIMIT", "SPOOFED_DRONE_ID", "NO_TELEMETRY",
         "FORCED_ARM_DISARM", "DISARM_IN_FLIGHT", "FLIGHT_TERMINATION",
         "LAND_DURING_TAKEOFF", "UNSAFE_MODE_CHANGE", "TAKEOFF_IN_FLIGHT",
-        "CONFIG_IN_FLIGHT", "REPLAY", "UNKNOWN_SOURCE", "GPS_JUMP"
+        "CONFIG_IN_FLIGHT", "REPLAY", "UNKNOWN_SOURCE", "GPS_JUMP",
+        "ANOMALY"
     };
     return names[r];
 }

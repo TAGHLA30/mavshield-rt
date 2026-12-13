@@ -6,6 +6,8 @@
   disarm     forced disarm (run it while the drone flies)
   gps        simulated GPS spoofing: the position jumps (drone simulator only)
   replay     send a captured command again (needs gcs_sim.py --capture)
+  recon      ask for the flight logs (seen only by the learned baseline,
+             so start mavshield with -b)
 
 With --qlog (the file given to "mavshield -q") the script prints what the
 gateway detected.
@@ -20,7 +22,7 @@ import time
 os.environ["MAVLINK20"] = "1"
 from pymavlink.dialects.v20 import ardupilotmega as mav  # noqa: E402
 
-SCENARIOS = ("flood", "land", "disarm", "gps", "replay")
+SCENARIOS = ("flood", "land", "disarm", "gps", "replay", "recon")
 
 
 class Attacker:
@@ -67,6 +69,12 @@ class Attacker:
     def gps(self):
         self.sock.sendto(b"gps 500", self.control)
 
+    def recon(self):
+        for i in range(3):
+            self.send(self.frame(self.mav.log_request_list_encode(1, 1, 0, 0xFFFF)))
+            self.send(self.frame(self.mav.log_request_data_encode(1, 1, i, 0, 90)))
+            time.sleep(0.1)
+
     def replay(self):
         if not self.capture:
             sys.exit("replay needs --capture FILE (made by gcs_sim.py --capture)")
@@ -84,6 +92,7 @@ EXPECTED = {
     "disarm": "FORCED_ARM_DISARM",
     "gps": "GPS_JUMP",
     "replay": "REPLAY",
+    "recon": "ANOMALY",
 }
 
 

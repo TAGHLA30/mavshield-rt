@@ -10,3 +10,8 @@
   attacker sends "gps 500" to a local control port (14570).
 - ArduPilot SITL is not used; the two simulators are enough for this demo.
 - Replay check: an identical command frame within 30 s.
+- Baseline: learns only from GCS-to-drone messages, on five simulated flights
+  (logs/normal_flight.csv). It raises an alert and never blocks, because a
+  learned model can be wrong.
+- A real ground station sends more message types than our simulator. Record new
+  training flights with your own ground station before using the baseline.

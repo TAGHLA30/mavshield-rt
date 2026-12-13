@@ -21,13 +21,19 @@ class GCS:
         self.conn = mavutil.mavlink_connection(url, source_system=255, source_component=190)
         self.last_heartbeat = 0.0
         self.capture = None  # file that records the commands we send
+        self.beats = 0
         self.state = {}  # latest message of each type
 
     def pump(self):
-        """Send our 1 Hz heartbeat and read what arrived."""
+        """Send our periodic messages and read what arrived."""
         if time.monotonic() - self.last_heartbeat >= 1.0:
             self.conn.mav.heartbeat_send(mav.MAV_TYPE_GCS, mav.MAV_AUTOPILOT_INVALID, 0, 0, 0)
             self.last_heartbeat = time.monotonic()
+            # like a real ground station: clock messages too
+            self.conn.mav.system_time_send(int(time.time() * 1e6), 0)
+            if self.beats % 5 == 2:
+                self.conn.mav.timesync_send(0, time.monotonic_ns())
+            self.beats += 1
         msg = self.conn.recv_match(blocking=True, timeout=0.05)
         if msg is not None:
             self.state[msg.get_type()] = msg
@@ -70,6 +76,10 @@ def main():
     if args.capture:
         gcs.capture = open(args.capture, "w")
     gcs.wait("drone heartbeat", lambda s: "HEARTBEAT" in s, 10.0)
+    # what a ground station asks for when it connects
+    gcs.conn.mav.request_data_stream_send(1, 1, mav.MAV_DATA_STREAM_ALL, 4, 1)
+    gcs.conn.mav.param_request_list_send(1, 1)
+    gcs.conn.mav.mission_request_list_send(1, 1)
     gcs.command("GUIDED mode", mav.MAV_CMD_DO_SET_MODE,
                 mav.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, GUIDED)
     gcs.command("arm", mav.MAV_CMD_COMPONENT_ARM_DISARM, 1)
