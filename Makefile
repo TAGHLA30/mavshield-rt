@@ -4,6 +4,7 @@ SRC      := $(wildcard src/*.c)
 HDR      := $(wildcard src/*.h)
 # -isystem: hide warnings that come from the MAVLink headers, not from our code.
 CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -isystem $(MAVLINK)
+LINUX_THREADS := -pthread
 
 CC       := gcc
 QCC      := qcc
@@ -27,7 +28,7 @@ linux: $(LINUX_BIN)
 
 $(LINUX_BIN): $(SRC) $(HDR)
 	@mkdir -p $(@D) $(TMPDIR)
-	$(CC) $(CFLAGS) -o $@ $(SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) $(LINUX_THREADS) -o $@ $(SRC) $(LDLIBS)
 
 # Needs the QNX SDP environment first: source ~/qnx800/qnxsdp-env.sh
 qnx: $(QNX_BIN)

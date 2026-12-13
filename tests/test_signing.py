@@ -56,7 +56,7 @@ class SigningTest(GatewayCase):
     def assertBadSignature(self, frame, sock=None):
         (sock or self.gcs).sendto(frame, self.gcs_addr)
         self.assertNothingArrives(self.drone)
-        self.assertIn("BAD_SIGNATURE", self.log_since_start())
+        self.assertLogged("BAD_SIGNATURE")
 
     def test_signed_command_is_forwarded_unchanged(self):
         frame = self.arm(self.operator)

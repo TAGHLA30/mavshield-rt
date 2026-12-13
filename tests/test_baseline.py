@@ -39,7 +39,7 @@ class BaselineTest(GatewayCase):
         self.normal()
         self.send(self.mav.log_request_list_encode(1, 1, 0, 0xFFFF))
         self.send(self.mav.heartbeat_encode(6, 8, 0, 0, 0))
-        self.assertIn("ANOMALY", self.log_since_start())
+        self.assertLogged("ANOMALY")
 
 
 if __name__ == "__main__":

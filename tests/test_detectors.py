@@ -39,7 +39,7 @@ class DetectorTest(GatewayCase):
     def assertBlocked(self, frame, reason, sock=None):
         (sock or self.gcs).sendto(frame, self.gcs_addr)
         self.assertNothingArrives(self.drone)
-        self.assertIn(reason, self.log_since_start())
+        self.assertLogged(reason)
 
     def disarm(self, force=0.0):
         return self.command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0, force)
@@ -71,7 +71,7 @@ class DetectorTest(GatewayCase):
         self.telemetry(armed=True, landed=TAKEOFF)
         for frame in self.emergencies():
             self.assertForwarded(frame)
-        self.assertIn("EMERGENCY_DURING_TAKEOFF", self.log_since_start())
+        self.assertLogged("EMERGENCY_DURING_TAKEOFF")
 
     def test_operator_emergency_without_telemetry(self):
         time.sleep(3.3)
@@ -153,7 +153,7 @@ class DetectorTest(GatewayCase):
         self.telemetry(armed=True, landed=IN_AIR, mode=AUTO)
         self.position(1000, 367538000)
         self.position(1200, 367583000)  # about 500 m in 0.2 s
-        self.assertIn("GPS_JUMP", self.log_since_start())
+        self.assertLogged("GPS_JUMP")
 
     def test_flood_is_limited_and_operator_still_works(self):
         self.telemetry(armed=False, landed=ON_GROUND)
@@ -176,7 +176,7 @@ class DetectorTest(GatewayCase):
         # one message ID from strangers: burst 100, then 50 per second
         self.assertLessEqual(got, 100 + 50 * sending + 5)
         self.assertForwarded(self.command(mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 1))
-        self.assertIn("RATE_LIMIT", self.log_since_start())
+        self.assertLogged("RATE_LIMIT")
 
 
 if __name__ == "__main__":

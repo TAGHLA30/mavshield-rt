@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include "detect.h"
+#include "logger.h"
 
 #define QUARANTINE_SLOTS 64
 
@@ -30,6 +31,23 @@ typedef struct {
 
 /* `log_path` may be NULL. Returns -1 if the file cannot be opened. */
 int quarantine_open(quarantine_t *q, const char *log_path);
+/* One output line, handed to the logger thread. */
+typedef struct {
+    quarantine_t *q;
+    reason_t reason;            /* R_ALLOW: `text` is a plain event */
+    int64_t ms;
+    char source[32];
+    char text[64];
+    mavlink_message_t msg;
+} qrecord_t;
+
+_Static_assert(sizeof(qrecord_t) <= LOGGER_RECORD_MAX, "logger queue slot too small");
+
+/* Write one record to screen, CSV and event log (runs on the logger thread). */
+void quarantine_write(const void *record);
+/* A plain event line (for example a flight-state change). */
+void quarantine_note(quarantine_t *q, const char *text);
+
 void quarantine_add(quarantine_t *q, reason_t reason, const mavlink_message_t *msg,
                     const char *source, int64_t now_ms);
 void quarantine_close(quarantine_t *q);  /* prints the totals */

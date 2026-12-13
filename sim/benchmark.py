@@ -140,7 +140,7 @@ def start_remote(name, args, out):
     """Run the gateway on the target; a line on stdin stops it with SIGINT."""
     script = (f"cd {shlex.quote(args.remote_dir)} && {{ ./mavshield -g {args.gcs_port} "
               f"-d {args.drone_port} -b normal_flight.csv -q bench_{name}.csv "
-              f"-s bench_events.log & p=$!; read x; kill -INT $p; wait $p; }}")
+              f"-s bench_events.log {args.gateway_args} & p=$!; read x; kill -INT $p; wait $p; }}")
     gateway = subprocess.Popen([*shlex.split(args.remote), script],
                                stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
     end = time.monotonic() + 15
@@ -161,7 +161,8 @@ def run_test(name, args):
         out = open(log, "w")
         gateway = subprocess.Popen(
             [BINARY, "-g", str(args.gcs_port), "-d", str(args.drone_port),
-             "-b", BASELINE, "-q", os.path.join(WORK, f"bench_{name}.csv")],
+             "-b", BASELINE, "-q", os.path.join(WORK, f"bench_{name}.csv"),
+             "-s", os.path.join(WORK, "bench_events.log"), *shlex.split(args.gateway_args)],
             stdout=out, stderr=subprocess.STDOUT)
         time.sleep(0.3)
     host = args.host or "127.0.0.1"
@@ -264,6 +265,7 @@ def main():
     ap.add_argument("--remote", help='command that reaches the target, e.g. "ssh root@IP"')
     ap.add_argument("--remote-dir", default="/tmp/mavshield",
                     help="folder on the target with mavshield and normal_flight.csv")
+    ap.add_argument("--gateway-args", default="", help='extra gateway options, e.g. "-P 0"')
     ap.add_argument("--label", help="name of the gateway machine in the report")
     ap.add_argument("--gcs-port", type=int, help="default 24550, or 14550 with --host")
     ap.add_argument("--drone-port", type=int, help="default 24560, or 14560 with --host")

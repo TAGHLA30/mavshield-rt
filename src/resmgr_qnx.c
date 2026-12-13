@@ -20,6 +20,7 @@ struct _iofunc_ocb;
 #include <time.h>
 
 #include "eventlog.h"
+#include "rt.h"
 #include "status.h"
 
 #define DEVICE "/dev/mavshield"
@@ -117,24 +118,13 @@ int status_resmgr_start(int priority)
            policy_used ? "yes" : "no");
     eventlog_write(EVENT_INFO, "%s created with %s", DEVICE, how);
 
-    pthread_attr_t thread_attr;
-    pthread_attr_init(&thread_attr);
-    pthread_attr_setdetachstate(&thread_attr, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setinheritsched(&thread_attr, PTHREAD_EXPLICIT_SCHED);
-    struct sched_param param;
-    memset(&param, 0, sizeof param);
-    param.sched_priority = priority;
-    pthread_attr_setschedpolicy(&thread_attr, SCHED_RR);
-    pthread_attr_setschedparam(&thread_attr, &param);
-
     pthread_t thread;
-    int err = pthread_create(&thread, &thread_attr, serve, NULL);
-    pthread_attr_destroy(&thread_attr);
+    int err = rt_start_thread(&thread, "status", priority, serve, NULL);
     if (err != 0) {
         fprintf(stderr, "status thread: %s\n", strerror(err));
         return -1;
     }
-    pthread_setname_np(thread, "status");
+    pthread_detach(thread);
     return 0;
 }
 #else

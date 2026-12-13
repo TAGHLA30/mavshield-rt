@@ -68,11 +68,12 @@ deploy)
     ;;
 ssh)    shift; target "$@" ;;
 bench)
+    shift
     cd "$ROOT"
     .venv/bin/python sim/benchmark.py --host 127.0.0.1 \
         --remote "ssh $OPTS -p $SSH_PORT root@127.0.0.1" --remote-dir "$DIR" \
         --label "QNX 8.0 in QEMU/KVM, user networking (not real hardware)" \
-        --out results/qnx
+        --out results/qnx "$@"
     ;;
 eval)
     cd "$ROOT"

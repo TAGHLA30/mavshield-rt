@@ -23,7 +23,9 @@
 #include "detect.h"
 #include "eventlog.h"
 #include "latency.h"
+#include "logger.h"
 #include "quarantine.h"
+#include "rt.h"
 #include "signing.h"
 #include "status.h"
 
@@ -163,9 +165,10 @@ static void print_state_changes(void)
     static flight_state_t last = FS_UNKNOWN;
     flight_state_t s = flight_state(&detector.flight, now_ms());
     if (s != last) {
-        printf("[state] %s -> %s\n", flight_state_name(last), flight_state_name(s));
-        eventlog_write(EVENT_INFO, "flight state %s -> %s",
-                       flight_state_name(last), flight_state_name(s));
+        char text[64];
+        snprintf(text, sizeof text, "flight state %s -> %s",
+                 flight_state_name(last), flight_state_name(s));
+        quarantine_note(&quarantine, text);
         last = s;
     }
 }
@@ -295,9 +298,14 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
     int64_t start_ms = now_ms(), written_ms = 0;
     publish_status(links, start_ms);
 #ifdef __QNX__
-    if (status_resmgr_start(9) != 0)
+    if (status_resmgr_start(cfg->priority ? PRIO_STATUS : 0) != 0)
         fprintf(stderr, "[status] running without /dev/mavshield\n");
 #endif
+    /* Screen, file and slog2 output happen on a lower-priority thread. */
+    if (logger_start(quarantine_write, sizeof(qrecord_t),
+                     cfg->priority ? PRIO_LOGGER : 0) != 0)
+        fprintf(stderr, "[logger] no thread, writing directly\n");
+    rt_set_self("safety", cfg->priority);
 
     while (!*stop) {
         print_state_changes();
@@ -316,6 +324,9 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
                             cfg->verbose);
     }
 
+    uint64_t lost = logger_stop();
+    if (lost)
+        printf("[logger] %llu lines dropped (queue full)\n", (unsigned long long)lost);
     publish_status(links, start_ms);
     if (cfg->status_file)
         status_write_file(cfg->status_file, now_ms());

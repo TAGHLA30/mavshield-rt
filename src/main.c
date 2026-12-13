@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include "proxy.h"
+#include "rt.h"
 
 static volatile sig_atomic_t stop_flag;
 
@@ -28,7 +29,7 @@ static int parse_port(const char *s, uint16_t *out)
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-s file] [-S file] [-v]\n"
+            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-s file] [-S file] [-P prio] [-v]\n"
             "  -g  UDP port for the ground station (default 14550)\n"
             "  -d  UDP port for the drone          (default 14560)\n"
             "  -b  learn normal traffic from this CSV (drone_sim.py --log)\n"
@@ -37,6 +38,7 @@ static void usage(const char *prog)
             "  -l  on exit, write the latency histogram to this CSV file\n"
             "  -s  security event log (default mavshield-events.log; QNX uses slog2)\n"
             "  -S  write the status text to this file every second\n"
+            "  -P  QNX: priority of the safety thread (default 20, 0 = no priorities)\n"
             "  -v  print every forwarded message\n",
             prog);
 }
@@ -44,10 +46,11 @@ static void usage(const char *prog)
 int main(int argc, char **argv)
 {
     proxy_config_t cfg = { .gcs_port = 14550, .drone_port = 14560,
-                           .event_log = "mavshield-events.log" };
+                           .event_log = "mavshield-events.log",
+                           .priority = PRIO_SAFETY };
     int opt;
 
-    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:s:S:vh")) != -1) {
+    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:s:S:P:vh")) != -1) {
         switch (opt) {
         case 'g':
             if (parse_port(optarg, &cfg.gcs_port) == 0)
@@ -74,6 +77,15 @@ int main(int argc, char **argv)
         case 'S':
             cfg.status_file = optarg;
             break;
+        case 'P': {
+            int p = atoi(optarg);
+            if (p >= 0 && p <= 63) {
+                cfg.priority = p;
+                break;
+            }
+            usage(argv[0]);
+            return 2;
+        }
         case 'q':
             cfg.quarantine_log = optarg;
             break;

@@ -84,6 +84,12 @@ class GatewayCase(unittest.TestCase):
         with open(self.log_path) as f:
             return f.read()
 
+    def assertLogged(self, text, timeout=1.0):
+        end = time.monotonic() + timeout
+        while text not in self.log_since_start() and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertIn(text, self.log_since_start())
+
     def assertNothingArrives(self, sock):
         sock.settimeout(0.3)
         with self.assertRaises(socket.timeout):
