@@ -110,6 +110,25 @@ class ProxyTest(GatewayCase):
             self.assertNothingArrives(stranger)
 
 
+class LatencyTest(GatewayCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
+        self.addCleanup(folder.cleanup)
+        self.csv_path = os.path.join(folder.name, "latency.csv")
+        self.extra_args = ["-l", self.csv_path]
+        super().setUp()
+
+    def test_statistics_and_histogram_on_exit(self):
+        self.proc.send_signal(signal.SIGINT)
+        out, _ = self.proc.communicate(timeout=5)
+        # one GCS message was sent in setUp
+        self.assertIn("[latency] messages=1 ", out)
+        with open(self.csv_path) as f:
+            rows = f.read().splitlines()
+        self.assertEqual(rows[0], "latency_us,count")
+        self.assertEqual(sum(int(r.split(",")[1]) for r in rows[1:]), 1)
+
+
 class FlightTest(unittest.TestCase):
     def test_full_flight_through_the_proxy(self):
         gcs_port, drone_port = free_port(), free_port()

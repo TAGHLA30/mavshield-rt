@@ -15,3 +15,9 @@
   learned model can be wrong.
 - A real ground station sends more message types than our simulator. Record new
   training flights with your own ground station before using the baseline.
+- Latency = time to parse, check, and send or quarantine one message from the
+  GCS side. It does not include waiting time in the network stack.
+- Under flood most messages end at the rate guard, so the average gets smaller.
+  The normal-flight numbers show the cost of a message that is really forwarded.
+- The latency chart is a plain SVG made by sim/plot_latency.py (no matplotlib).
+- The QNX timer code (ClockCycles) is written but not compiled or tested yet.

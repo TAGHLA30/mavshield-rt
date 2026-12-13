@@ -21,6 +21,7 @@
 #include <ardupilotmega/mavlink.h>
 
 #include "detect.h"
+#include "latency.h"
 #include "quarantine.h"
 
 /* A peer keeps its "lock" until it is silent for this long. */
@@ -42,6 +43,7 @@ static const char *const side_name[] = { "GCS", "DRONE" };
 
 static detector_t detector;
 static quarantine_t quarantine;
+static latency_t latency;    /* GCS side: the security path */
 
 static int64_t now_ms(void)
 {
@@ -184,10 +186,16 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
     memset(&rx, 0, sizeof rx);
     memset(&state, 0, sizeof state);
 
+    uint64_t start = latency_now();
     for (ssize_t i = 0; i < n; i++) {
         uint8_t r = mavlink_frame_char_buffer(&rx, &state, buf[i], &msg, &status);
         if (r == MAVLINK_FRAMING_OK) {
             inspect(in, out, side, &msg, &from, primary, verbose);
+            /* parse + detect + send (or quarantine) of this message */
+            uint64_t end = latency_now();
+            if (side == SIDE_GCS)
+                latency_add(&latency, latency_ns(start, end));
+            start = end;
         } else if (r != MAVLINK_FRAMING_INCOMPLETE) {
             in->bad++;
             state.parse_state = MAVLINK_PARSE_STATE_IDLE;
@@ -200,6 +208,7 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
     link_t links[2];
     memset(links, 0, sizeof links);
     detect_init(&detector);
+    latency_init(&latency);
     if (cfg->baseline_log) {
         long n = baseline_load(&detector.baseline, cfg->baseline_log);
         if (n < 0) {
@@ -248,5 +257,8 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
         close(links[s].fd);
     }
     quarantine_close(&quarantine);
+    latency_print(&latency);
+    if (cfg->latency_csv && latency_write_csv(&latency, cfg->latency_csv) != 0)
+        return -1;
     return 0;
 }
