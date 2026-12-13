@@ -9,6 +9,7 @@ typedef struct {
     uint16_t gcs_port;    /* UDP port the GCS sends to */
     uint16_t drone_port;  /* UDP port the drone sends to */
     int verbose;          /* print one line per forwarded message */
+    const char *quarantine_log; /* CSV file for blocked messages, or NULL */
 } proxy_config_t;
 
 /* Run until *stop becomes non-zero. Returns 0 on clean exit, -1 on setup error. */

@@ -10,6 +10,10 @@ QCC      := qcc
 QNX_ARCH := x86_64
 QNX_VARIANT := gcc_nto$(QNX_ARCH)
 
+LDLIBS   := -lm
+# Temporary files stay inside the project.
+export TMPDIR := $(CURDIR)/build/tmp
+
 LINUX_BIN := build/linux/mavshield
 QNX_BIN   := build/qnx-$(QNX_ARCH)/mavshield
 
@@ -20,17 +24,18 @@ all: linux
 linux: $(LINUX_BIN)
 
 $(LINUX_BIN): $(SRC) $(HDR)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -o $@ $(SRC)
+	@mkdir -p $(@D) $(TMPDIR)
+	$(CC) $(CFLAGS) -o $@ $(SRC) $(LDLIBS)
 
 # Needs the QNX SDP environment first: source ~/qnx800/qnxsdp-env.sh
 qnx: $(QNX_BIN)
 
 $(QNX_BIN): $(SRC) $(HDR)
 	@mkdir -p $(@D)
-	$(QCC) -V$(QNX_VARIANT) $(CFLAGS) -o $@ $(SRC) -lsocket
+	$(QCC) -V$(QNX_VARIANT) $(CFLAGS) -o $@ $(SRC) -lsocket $(LDLIBS)
 
 test: linux
+	@mkdir -p $(TMPDIR)
 	.venv/bin/python -m unittest discover -s tests -v
 
 clean:

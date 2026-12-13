@@ -4,6 +4,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -32,13 +33,18 @@ def heartbeat(sysid):
     return mav.heartbeat_encode(2, 3, 0, 0, 3).pack(mav)
 
 
-class ProxyTest(unittest.TestCase):
+class GatewayCase(unittest.TestCase):
+    """A running gateway with one socket on each side."""
+
     def setUp(self):
         gcs_port, drone_port = free_port(), free_port()
+        folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
+        self.addCleanup(folder.cleanup)
+        self.log_path = os.path.join(folder.name, "quarantine.csv")
         self.gcs_addr = ("127.0.0.1", gcs_port)
         self.drone_addr = ("127.0.0.1", drone_port)
         self.proc = subprocess.Popen(
-            [BINARY, "-g", str(gcs_port), "-d", str(drone_port)],
+            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path],
             stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.stop)
         self.assertIn("listening", self.proc.stdout.readline())
@@ -56,11 +62,16 @@ class ProxyTest(unittest.TestCase):
             self.proc.send_signal(signal.SIGINT)
         self.proc.communicate(timeout=5)
 
+    def log_since_start(self):
+        with open(self.log_path) as f:
+            return f.read()
+
     def assertNothingArrives(self, sock):
         sock.settimeout(0.3)
         with self.assertRaises(socket.timeout):
             sock.recv(2048)
 
+class ProxyTest(GatewayCase):
     def test_drone_to_gcs_is_byte_exact(self):
         self.drone.sendto(heartbeat(1), self.drone_addr)
         self.assertEqual(self.gcs.recv(2048), heartbeat(1))

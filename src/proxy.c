@@ -3,7 +3,8 @@
  *
  * Both sides send to us first; we learn their address from the first packet.
  * Every datagram is split into MAVLink frames. Only frames with a good CRC are
- * forwarded; everything else is dropped (fail closed).
+ * forwarded; everything else is dropped (fail closed). Messages from the GCS
+ * side must also pass the detectors, or they go to quarantine.
  */
 #include "proxy.h"
 
@@ -18,6 +19,9 @@
 #include <unistd.h>
 
 #include <ardupilotmega/mavlink.h>
+
+#include "detect.h"
+#include "quarantine.h"
 
 /* A peer keeps its "lock" until it is silent for this long. */
 #define PEER_TIMEOUT_MS 3000
@@ -35,6 +39,9 @@ typedef struct {
 } link_t;
 
 static const char *const side_name[] = { "GCS", "DRONE" };
+
+static detector_t detector;
+static quarantine_t quarantine;
 
 static int64_t now_ms(void)
 {
@@ -61,6 +68,9 @@ static int open_udp(uint16_t port)
         close(fd);
         return -1;
     }
+    /* Room for bursts, so a flood does not push out good packets. */
+    int rcvbuf = 1 << 20;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof rcvbuf);
     return fd;
 }
 
@@ -107,7 +117,44 @@ static void forward(link_t *in, link_t *out, side_t side,
                (unsigned)msg->sysid, (unsigned)msg->msgid, (unsigned)len);
 }
 
-/* Read one datagram from `in` and forward every good frame to `out`. */
+/* Run the detectors, then forward or quarantine. */
+static void inspect(link_t *in, link_t *out, side_t side,
+                    const mavlink_message_t *msg, const struct sockaddr_in *from,
+                    int primary, int verbose)
+{
+    int64_t now = now_ms();
+
+    if (side == SIDE_DRONE) {
+        /* Alerts are reported; telemetry still goes to the operator. */
+        reason_t alert = detect_drone_msg(&detector, msg, now);
+        if (alert != R_ALLOW)
+            quarantine_add(&quarantine, alert, msg, "drone", now);
+    } else {
+        uint64_t source = (uint64_t)ntohl(from->sin_addr.s_addr) << 16 |
+                          ntohs(from->sin_port);
+        reason_t reason = detect_gcs_msg(&detector, msg, source, primary, now);
+        if (reason != R_ALLOW) {
+            char name[32];
+            snprintf(name, sizeof name, "%s:%u", inet_ntoa(from->sin_addr),
+                     (unsigned)ntohs(from->sin_port));
+            quarantine_add(&quarantine, reason, msg, name, now);
+            return;
+        }
+    }
+    forward(in, out, side, msg, verbose);
+}
+
+static void print_state_changes(void)
+{
+    static flight_state_t last = FS_UNKNOWN;
+    flight_state_t s = flight_state(&detector.flight, now_ms());
+    if (s != last) {
+        printf("[state] %s -> %s\n", flight_state_name(last), flight_state_name(s));
+        last = s;
+    }
+}
+
+/* Read one datagram from `in` and check every good frame in it. */
 static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
 {
     static uint8_t buf[65535];
@@ -119,8 +166,9 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
         return;
 
     /* The drone link accepts one source only. Other sources on the GCS link are
-     * still read, so that their commands are inspected like any other. */
-    if (!update_peer(in, side, &from) && side == SIDE_DRONE) {
+     * still read, so that their messages are inspected. */
+    int primary = update_peer(in, side, &from);
+    if (!primary && side == SIDE_DRONE) {
         in->dropped++;
         return;
     }
@@ -135,7 +183,7 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
     for (ssize_t i = 0; i < n; i++) {
         uint8_t r = mavlink_frame_char_buffer(&rx, &state, buf[i], &msg, &status);
         if (r == MAVLINK_FRAMING_OK) {
-            forward(in, out, side, &msg, verbose);
+            inspect(in, out, side, &msg, &from, primary, verbose);
         } else if (r != MAVLINK_FRAMING_INCOMPLETE) {
             in->bad++;
             state.parse_state = MAVLINK_PARSE_STATE_IDLE;
@@ -147,6 +195,9 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
 {
     link_t links[2];
     memset(links, 0, sizeof links);
+    detect_init(&detector);
+    if (quarantine_open(&quarantine, cfg->quarantine_log) < 0)
+        return -1;
 
     links[SIDE_GCS].fd = open_udp(cfg->gcs_port);
     if (links[SIDE_GCS].fd < 0)
@@ -166,6 +217,7 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
     };
 
     while (!*stop) {
+        print_state_changes();
         if (poll(fds, 2, 200) <= 0)
             continue;
         if (fds[SIDE_GCS].revents & POLLIN)
@@ -183,5 +235,6 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
                (unsigned long long)links[s].dropped);
         close(links[s].fd);
     }
+    quarantine_close(&quarantine);
     return 0;
 }
