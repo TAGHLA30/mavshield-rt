@@ -13,6 +13,7 @@ typedef struct {
     const char *latency_csv;    /* histogram of GCS-side latency, or NULL */
     const char *key_file;       /* require signed GCS messages, or NULL */
     const char *event_log;      /* security events (ignored on QNX: slog2) */
+    const char *status_file;    /* status as a text file (Linux), or NULL */
     const char *quarantine_log; /* CSV file for blocked messages, or NULL */
 } proxy_config_t;
 

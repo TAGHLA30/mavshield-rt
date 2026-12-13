@@ -25,6 +25,7 @@
 #include "latency.h"
 #include "quarantine.h"
 #include "signing.h"
+#include "status.h"
 
 /* A peer keeps its "lock" until it is silent for this long. It is longer on the
  * GCS side: whoever takes that lock is allowed to send commands. */
@@ -37,6 +38,7 @@ typedef struct {
     struct sockaddr_in peer;
     int has_peer;
     int64_t last_seen_ms;
+    uint64_t received;   /* complete frames, good or bad */
     uint64_t forwarded;  /* frames received on this side and sent on */
     uint64_t bad;        /* broken frames (CRC, unknown ID) */
     uint64_t dropped;    /* datagrams from a stranger, or no destination yet */
@@ -168,6 +170,24 @@ static void print_state_changes(void)
     }
 }
 
+static void publish_status(const link_t *links, int64_t start_ms)
+{
+    status_t s;
+    memset(&s, 0, sizeof s);
+    status_link_t *out[2] = { &s.gcs, &s.drone };
+    for (int i = 0; i < 2; i++) {
+        out[i]->received = links[i].received;
+        out[i]->forwarded = links[i].forwarded;
+        out[i]->bad = links[i].bad;
+        out[i]->dropped = links[i].dropped;
+    }
+    s.blocked = quarantine.blocked;
+    memcpy(s.by_reason, quarantine.count, sizeof s.by_reason);
+    s.state = flight_state(&detector.flight, now_ms());
+    s.start_ms = start_ms;
+    status_publish(&s);
+}
+
 /* Read one datagram from `in` and check every good frame in it. */
 static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
 {
@@ -202,6 +222,8 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
     uint64_t start = latency_now();
     for (ssize_t i = 0; i < n; i++) {
         uint8_t r = mavlink_frame_char_buffer(&rx, &state, buf[i], &msg, &status);
+        if (r != MAVLINK_FRAMING_INCOMPLETE)
+            in->received++;
         if (r == MAVLINK_FRAMING_BAD_SIGNATURE) {
             char name[32];
             snprintf(name, sizeof name, "%s:%u", inet_ntoa(from.sin_addr),
@@ -270,8 +292,20 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
         { links[SIDE_DRONE].fd, POLLIN, 0 },
     };
 
+    int64_t start_ms = now_ms(), written_ms = 0;
+    publish_status(links, start_ms);
+#ifdef __QNX__
+    if (status_resmgr_start(9) != 0)
+        fprintf(stderr, "[status] running without /dev/mavshield\n");
+#endif
+
     while (!*stop) {
         print_state_changes();
+        publish_status(links, start_ms);
+        if (cfg->status_file && now_ms() - written_ms >= 1000) {
+            written_ms = now_ms();
+            status_write_file(cfg->status_file, written_ms);
+        }
         if (poll(fds, 2, 200) <= 0)
             continue;
         if (fds[SIDE_GCS].revents & POLLIN)
@@ -282,6 +316,9 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
                             cfg->verbose);
     }
 
+    publish_status(links, start_ms);
+    if (cfg->status_file)
+        status_write_file(cfg->status_file, now_ms());
     for (int s = 0; s < 2; s++) {
         printf("[proxy] %s: forwarded=%llu bad=%llu dropped=%llu\n", side_name[s],
                (unsigned long long)links[s].forwarded,

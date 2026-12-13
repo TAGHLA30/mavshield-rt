@@ -12,7 +12,7 @@ QNX_VARIANT := gcc_nto$(QNX_ARCH)
 
 LDLIBS   := -lm
 # QNX: sockets and the system logger are separate libraries.
-QNX_LIBS := -lsocket -lslog2
+QNX_LIBS := -lsocket -lslog2 -lsecpol
 # Temporary files stay inside the project.
 export TMPDIR := $(CURDIR)/build/tmp
 

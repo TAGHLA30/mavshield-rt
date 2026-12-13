@@ -21,7 +21,6 @@ blocked), bad-signature cases and old timestamps. They were not run on QNX.
 
 ### Not done
 
-- Resource manager /dev/mavshield.
 - Detectors in a separate process with MsgSend/MsgReceive, and a supervisor.
 - Real-time priority / SCHED_SPORADIC, secpol policy.
 - Measurements on real hardware. ArduPilot SITL or a real drone.
@@ -43,6 +42,40 @@ avg 1.9 µs, p99 30.0 µs, max 702.5 µs (100,087 messages).
 QNX detection: 75/75; false alarms 0 in 5 clean flights (442 messages).
 
 Linux: 41 tests pass; 75/75 attacks; 0 false alarms; details in results/.
+
+### /dev/mavshield on QNX: real output (13 Dec 2026)
+
+Attack during the mission: forced disarm, GPS jump, log request, flood of 3000.
+Command in the VM: `ls -l /dev/mavshield; cat /dev/mavshield`, then a write.
+
+```
+nr--r--r--  1 root root 0 2026-12-13 15:52 /dev/mavshield
+---
+uptime_s 12
+flight_state MISSION
+gcs_received 3038
+gcs_forwarded 186
+gcs_bad 0
+gcs_dropped 0
+drone_received 237
+drone_forwarded 213
+drone_bad 0
+drone_dropped 24
+blocked 2852
+alerts 2
+block RATE_LIMIT 2832
+block FORCED_ARM_DISARM 1
+block DISARM_IN_FLIGHT 19
+alert GPS_JUMP 1
+alert ANOMALY 1
+---
+write refused
+```
+
+The gateway printed: `/dev/mavshield created with secpol_resmgr_attach (policy
+permissions: no)`. No security policy is loaded on this VM, so the call behaves
+like resmgr_attach(). Writing is refused by our own open handler, because file
+modes do not stop root.
 
 ## 3. NEEDS USER
 

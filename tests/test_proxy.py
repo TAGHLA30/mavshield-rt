@@ -138,6 +138,25 @@ class EventLogTest(GatewayCase):
             self.assertIn(expected, text)
 
 
+class StatusTest(GatewayCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
+        self.addCleanup(folder.cleanup)
+        self.status_path = os.path.join(folder.name, "status.txt")
+        self.extra_args = ["-S", self.status_path]
+        super().setUp()
+
+    def test_status_text_counts_what_happened(self):
+        self.gcs.sendto(heartbeat(1), self.gcs_addr)  # drone ID on the GCS side
+        self.assertNothingArrives(self.drone)
+        self.stop()
+        with open(self.status_path) as f:
+            values = f.read().splitlines()
+        for line in ("flight_state DISARMED", "gcs_received 2", "gcs_forwarded 1",
+                     "blocked 1", "alerts 0", "block SPOOFED_DRONE_ID 1"):
+            self.assertIn(line, values)
+
+
 class LatencyTest(GatewayCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
