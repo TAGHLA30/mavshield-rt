@@ -70,9 +70,10 @@ void latency_print(const latency_t *l)
 {
     if (l->count == 0)
         return;
-    printf("[latency] messages=%llu min_us=%.1f avg_us=%.1f p99_us=%.1f max_us=%.1f\n",
+    printf("[latency] messages=%llu min_us=%.1f avg_us=%.1f p95_us=%.1f p99_us=%.1f max_us=%.1f\n",
            (unsigned long long)l->count, l->min_ns / 1000.0,
            (double)l->sum_ns / (double)l->count / 1000.0,
+           latency_percentile(l, 95.0) / 1000.0,
            latency_percentile(l, 99.0) / 1000.0, l->max_ns / 1000.0);
 }
 
