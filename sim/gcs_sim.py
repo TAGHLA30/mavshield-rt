@@ -20,6 +20,7 @@ class GCS:
     def __init__(self, url):
         self.conn = mavutil.mavlink_connection(url, source_system=255, source_component=190)
         self.last_heartbeat = 0.0
+        self.capture = None  # file that records the commands we send
         self.state = {}  # latest message of each type
 
     def pump(self):
@@ -44,7 +45,12 @@ class GCS:
     def command(self, name, cmd, *params):
         params = list(params) + [0.0] * (7 - len(params))
         self.state.pop("COMMAND_ACK", None)
-        self.conn.mav.command_long_send(1, 1, cmd, 0, *params)
+        msg = self.conn.mav.command_long_encode(1, 1, cmd, 0, *params)
+        self.conn.mav.send(msg)
+        if self.capture:
+            # what an attacker listening on the radio link would get
+            self.capture.write(f"{cmd} {msg.get_msgbuf().hex()}\n")
+            self.capture.flush()
         self.wait(f"{name} acknowledged",
                   lambda s: "COMMAND_ACK" in s and s["COMMAND_ACK"].command == cmd, 5.0)
         if self.state["COMMAND_ACK"].result != mav.MAV_RESULT_ACCEPTED:
@@ -57,9 +63,12 @@ def main():
                     help="where to send (the gateway GCS port)")
     ap.add_argument("--alt", type=float, default=20.0, help="takeoff height, metres")
     ap.add_argument("--mission-time", type=float, default=26.0, help="seconds in AUTO")
+    ap.add_argument("--capture", help="save sent command frames (for the replay attack)")
     args = ap.parse_args()
 
     gcs = GCS(args.url)
+    if args.capture:
+        gcs.capture = open(args.capture, "w")
     gcs.wait("drone heartbeat", lambda s: "HEARTBEAT" in s, 10.0)
     gcs.command("GUIDED mode", mav.MAV_CMD_DO_SET_MODE,
                 mav.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, GUIDED)

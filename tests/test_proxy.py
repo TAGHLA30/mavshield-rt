@@ -116,7 +116,8 @@ class FlightTest(unittest.TestCase):
         self.addCleanup(proxy.terminate)
         drone = subprocess.Popen(
             [sys.executable, os.path.join(ROOT, "sim", "drone_sim.py"),
-             "--url", f"udpout:127.0.0.1:{drone_port}", "--mission-side", "5"],
+             "--url", f"udpout:127.0.0.1:{drone_port}", "--mission-side", "5",
+             "--control-port", "0"],
             stdout=subprocess.DEVNULL)
         self.addCleanup(drone.wait)
         self.addCleanup(drone.terminate)

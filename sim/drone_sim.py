@@ -13,6 +13,7 @@ import csv
 import math
 import os
 import signal
+import socket
 import time
 
 os.environ["MAVLINK20"] = "1"
@@ -41,6 +42,7 @@ class Drone:
         self.waypoints = [(s, 0.0), (s, s), (0.0, s), (0.0, 0.0)]
         self.wp = 0
         self.crashed = False
+        self.gps_offset_m = 0.0  # set by a simulated GPS spoofer
 
     def landed_state(self):
         if self.alt <= 0.1 and self.vz <= 0:
@@ -183,7 +185,7 @@ def send_telemetry(link, d, tick, boot_ms):
     link.send(enc.attitude_encode(boot_ms, 0.0, 0.0, heading, 0.0, 0.0, 0.0))
 
     if tick % 2 == 0:  # 5 Hz
-        lat = HOME_LAT + d.y / M_PER_DEG
+        lat = HOME_LAT + (d.y + d.gps_offset_m) / M_PER_DEG
         lon = HOME_LON + d.x / (M_PER_DEG * math.cos(math.radians(HOME_LAT)))
         link.send(enc.global_position_int_encode(
             boot_ms, int(lat * 1e7), int(lon * 1e7),
@@ -212,6 +214,8 @@ def main():
                     help="where to send (the gateway drone port)")
     ap.add_argument("--auto", action="store_true", help="fly without a ground station")
     ap.add_argument("--log", help="CSV file for the normal-flight log")
+    ap.add_argument("--control-port", type=int, default=14570,
+                    help="local port for the simulated GPS spoofer (0 = off)")
     ap.add_argument("--duration", type=float, default=0, help="stop after N seconds")
     ap.add_argument("--mission-side", type=float, default=30.0,
                     help="side of the square mission, metres")
@@ -221,6 +225,14 @@ def main():
     # (a shell then starts us with SIGINT ignored). The CSV log gets flushed.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+
+    # GPS spoofing happens over the air, not over MAVLink. To simulate it, the
+    # attacker script sends "gps <metres>" to this local port.
+    control = None
+    if args.control_port:
+        control = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        control.bind(("127.0.0.1", args.control_port))
+        control.setblocking(False)
 
     link = Link(args.url, args.log)
     drone = Drone(args.mission_side)
@@ -238,6 +250,14 @@ def main():
                     link.send(link.conn.mav.command_ack_encode(msg.command, result))
                 elif kind == "SET_MODE" and msg.target_system in (0, 1):
                     drone.set_mode(msg.custom_mode)
+            if control:
+                try:
+                    word, value = control.recv(64).decode().split()
+                    if word == "gps":
+                        drone.gps_offset_m = float(value)
+                        print(f"[drone] GPS spoofed: position shifted {float(value):.0f} m")
+                except (BlockingIOError, ValueError):
+                    pass
             if args.auto:
                 drone.autopilot(tick * dt)
             drone.step(dt)
