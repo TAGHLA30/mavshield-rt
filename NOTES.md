@@ -136,8 +136,7 @@ results/COMPARISON.md):
 
 Nothing needed sudo or a password. No bridge network was set up.
 
-1. **GitHub:** make an empty public repository `mavshield-rt` on TAGHLA30 (no
-   README, no license). Then tell Claude. Nothing has been pushed.
+1. **GitHub:** follow PUSH STEPS below. Nothing has been pushed.
 2. **Video:** record it with VIDEO_SCRIPT.md (the QNX commands are inside).
 3. Read README.md and DEVPOST.md; fill the [brackets]. Keep "I fly drones with
    Pixhawk and ArduPilot" only if it is true.
@@ -149,16 +148,51 @@ QNX commands:
     . ~/qnx800/qnxsdp-env.sh
     scripts/qnx_vm.sh start | deploy | bench | eval | ssh | stop
 
-### Before pushing to GitHub
+## PUSH STEPS
 
-- The 'author' of every commit is your Gmail address. It becomes public. To hide
-  it, set a GitHub noreply address first and tell Claude to rewrite the history.
+Run these yourself, in your own terminal. Never paste a password or token into
+the chat. Push from `~/mavshield` only, **never** from `~/mavshield-backup` (the
+backup still has your Gmail address in its history).
+
+1. Install the GitHub tool (asks for your password in the terminal):
+
+       sudo apt install gh
+
+2. Log in (choose: GitHub.com, HTTPS, "Yes" for Git, "Login with a web browser"):
+
+       gh auth login
+
+3. Check before you push. The first command must show only the noreply address:
+
+       cd ~/mavshield
+       git log --all --format='%an <%ae> %cn <%ce>' | sort -u
+       git status --short
+
+4a. If the repository does **not** exist yet, this creates it and pushes:
+
+       gh repo create TAGHLA30/mavshield-rt --public --source=. --remote=origin --push
+
+4b. If you **already** made an empty repository on github.com:
+
+       git remote add origin https://github.com/TAGHLA30/mavshield-rt.git
+       git push -u origin main
+
+5. Check that a fresh copy builds (this is what a judge does):
+
+       git clone --recurse-submodules https://github.com/TAGHLA30/mavshield-rt /tmp/check
+       make -C /tmp/check
+
+If GitHub says the push would publish a private email address (GH007), stop and
+tell Claude. If step 4b says the repository is not empty, stop and tell Claude;
+do not use `--force`.
 
 ## 4. Known limitations
 
 - Own simulators and own attacks only. QNX only in a virtual machine.
 - 100% detection means "all our scripted attacks", not all real attacks.
-- Without -k the source check trusts an IP address and port.
+- Without -k the source check trusts an IP address and port. The role is taken
+  by the first UDP packet, even a junk one (address recorded before parsing).
+  Possible fix, not done: record it only after a valid MAVLink frame.
 - With -k, a ground station clock more than 60 s behind gets every message
   rejected, also emergency commands.
 - Signing protects GCS-to-drone only. Drone telemetry is trusted.

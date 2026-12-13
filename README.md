@@ -65,6 +65,32 @@ A safety gateway must never stop the pilot from saving the drone.
 
 Every write command (not only the rows above) from an unknown source is blocked.
 
+### Who is "us"? How LAND and RTL are trusted
+
+The gateway does not know who a person is. It only knows where a packet came
+from, or whether it is signed.
+
+- **Without `-k` (default):** the *main ground station* is the first UDP address
+  and port that sends to the GCS port. It keeps that role until it is silent for
+  30 s. Its LAND/RTL always pass. The same command from any other address or port
+  is blocked (`UNKNOWN_SOURCE`). The MAVLink system ID is not used for this,
+  because anyone can write any ID.
+- **With `-k`:** only a message with a valid signature and a new timestamp counts
+  as ours, from any address. Unsigned messages are blocked, also LAND and RTL.
+
+**Limits you should know:**
+
+- A UDP source address **can be spoofed**. Without `-k`, an attacker who can
+  forge the operator's address and port is treated as the operator. Their
+  LAND/RTL then pass, with no rate limit and no replay check. We did not test a
+  spoofing attack; this follows from how the check works.
+- Whoever sends first wins. An attacker who sends before the operator, or after
+  30 s of operator silence, takes the role. **Even a junk packet takes it**,
+  because the address is recorded before the packet is checked.
+- With `-k`, a stolen key defeats the check. Just after a gateway restart, a
+  recorded signed message less than 60 s old can be accepted once more.
+- So on a shared or radio network, use `-k`.
+
 The flight state (DISARMED, ARMED, TAKEOFF, MISSION, LANDING) comes only from
 the drone's own telemetry (`src/flight.c`). With no recent telemetry, dangerous
 commands are blocked, but emergency commands still pass.
@@ -227,7 +253,28 @@ alert ANOMALY 1
 The network stack (`io-sock`) runs at 21 and normal programs at 10. The safety
 thread never writes logs itself: it puts a record in a queue and goes on.
 
-Median of 3 runs, QEMU VM (not hardware), p99 end-to-end latency:
+#### How the CPU-load test was made
+
+This is a **synthetic test in a QEMU virtual machine, not real hardware**.
+
+- **VM:** QNX 8.0 x86_64, 2 virtual CPUs, 1 GB RAM, KVM, QEMU user networking.
+- **Load:** 4 shell processes inside the VM, one thread each, running an empty
+  loop: `sh -c "while :; do :; done"`. They use all CPU time they can get.
+- **Priorities:** the 4 loops run at 10 (the default, round robin). Gateway with
+  priorities: safety 20, status 10, logger 10. With `-P 0`: all at 10, the same
+  as the loops. The network stack runs at 21 in both cases.
+- **Traffic, sent from the PC:** HEARTBEAT at 10 Hz in both directions and
+  GLOBAL_POSITION_INT at 50 Hz. In "attack + normal", also a flood of 10,000
+  messages per second.
+- **Runs:** 3 runs of 20 s for each case, switching between priorities on and
+  off. The table shows the median of the 3 runs. The time is measured on the PC,
+  from sending a message to receiving it.
+
+Four loops on two CPUs is a much harder load than a normal drone computer should
+have. The test shows that the priorities do their job, not how fast a real
+system will be.
+
+p99 end-to-end latency (median of 3 runs):
 
 | Load inside the VM | Test | Priorities on | All equal (`-P 0`) |
 |---|---|---|---|
@@ -285,6 +332,24 @@ and start the simulators on the PC as in the Linux demo (the same
 `127.0.0.1` ports lead into the VM). `scripts/qnx_vm.sh stop` ends the VM.
 
 The test VM uses the default QNX user passwords. Never put it on a real network.
+
+## Challenges
+
+**A frozen detector froze the whole gateway.** With the detector in its own
+process (`-m`), we expected `TimerTimeout()` to free the forwarder if the
+detector did not answer. We tested it by stopping the detector (`kill -STOP`).
+The forwarder stayed blocked: `pidin` showed it in `REPLY` state, waiting for a
+`STOPPED` process. The timeout works while a message is still waiting to be
+received. Once the server has received it, QNX asks the server to release the
+client, and a stopped server cannot answer.
+
+**Our fix: a watchdog.** The supervisor thread checks every 20 ms how long the
+current call has been waiting. After 100 ms it kills the detector with
+`SIGKILL`. This releases the forwarder, which blocks the command
+(`DETECTOR_DOWN`, but your own LAND/RTL still pass), and a new detector starts.
+See `watch()` in [`src/ipc_qnx.c`](src/ipc_qnx.c). We tested it with `SIGSTOP`
+and `SIGSEGV`. `TimerTimeout()` is still used for a message that the detector has
+not received yet.
 
 ## Research that inspired this
 
