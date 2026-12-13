@@ -1,0 +1,73 @@
+/* MAVShield-RT: command line entry point. */
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "proxy.h"
+
+static volatile sig_atomic_t stop_flag;
+
+static void on_signal(int sig)
+{
+    (void)sig;
+    stop_flag = 1;
+}
+
+static int parse_port(const char *s, uint16_t *out)
+{
+    char *end;
+    long v = strtol(s, &end, 10);
+    if (*s == '\0' || *end != '\0' || v < 1 || v > 65535)
+        return -1;
+    *out = (uint16_t)v;
+    return 0;
+}
+
+static void usage(const char *prog)
+{
+    fprintf(stderr,
+            "usage: %s [-g gcs_port] [-d drone_port] [-v]\n"
+            "  -g  UDP port for the ground station (default 14550)\n"
+            "  -d  UDP port for the drone          (default 14560)\n"
+            "  -v  print every forwarded message\n",
+            prog);
+}
+
+int main(int argc, char **argv)
+{
+    proxy_config_t cfg = { 14550, 14560, 0 };
+    int opt;
+
+    while ((opt = getopt(argc, argv, "g:d:vh")) != -1) {
+        switch (opt) {
+        case 'g':
+            if (parse_port(optarg, &cfg.gcs_port) == 0)
+                break;
+            usage(argv[0]);
+            return 2;
+        case 'd':
+            if (parse_port(optarg, &cfg.drone_port) == 0)
+                break;
+            usage(argv[0]);
+            return 2;
+        case 'v':
+            cfg.verbose = 1;
+            break;
+        default:
+            usage(argv[0]);
+            return opt == 'h' ? 0 : 2;
+        }
+    }
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_signal;
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+
+    return proxy_run(&cfg, &stop_flag) == 0 ? 0 : 1;
+}

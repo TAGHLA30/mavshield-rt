@@ -1,0 +1,17 @@
+/* MAVShield-RT: UDP proxy between the ground station (GCS) and the drone. */
+#ifndef MAVSHIELD_PROXY_H
+#define MAVSHIELD_PROXY_H
+
+#include <signal.h>
+#include <stdint.h>
+
+typedef struct {
+    uint16_t gcs_port;    /* UDP port the GCS sends to */
+    uint16_t drone_port;  /* UDP port the drone sends to */
+    int verbose;          /* print one line per forwarded message */
+} proxy_config_t;
+
+/* Run until *stop becomes non-zero. Returns 0 on clean exit, -1 on setup error. */
+int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop);
+
+#endif

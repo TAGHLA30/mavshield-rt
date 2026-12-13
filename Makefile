@@ -1,0 +1,37 @@
+# MAVShield-RT build. "make" = Linux (gcc). "make qnx" = QNX 8.0 (qcc).
+MAVLINK  := external/c_library_v2
+SRC      := $(wildcard src/*.c)
+HDR      := $(wildcard src/*.h)
+# -isystem: hide warnings that come from the MAVLink headers, not from our code.
+CFLAGS   := -std=gnu11 -O2 -Wall -Wextra -isystem $(MAVLINK)
+
+CC       := gcc
+QCC      := qcc
+QNX_ARCH := x86_64
+QNX_VARIANT := gcc_nto$(QNX_ARCH)
+
+LINUX_BIN := build/linux/mavshield
+QNX_BIN   := build/qnx-$(QNX_ARCH)/mavshield
+
+.PHONY: all linux qnx test clean
+
+all: linux
+
+linux: $(LINUX_BIN)
+
+$(LINUX_BIN): $(SRC) $(HDR)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(SRC)
+
+# Needs the QNX SDP environment first: source ~/qnx800/qnxsdp-env.sh
+qnx: $(QNX_BIN)
+
+$(QNX_BIN): $(SRC) $(HDR)
+	@mkdir -p $(@D)
+	$(QCC) -V$(QNX_VARIANT) $(CFLAGS) -o $@ $(SRC) -lsocket
+
+test: linux
+	.venv/bin/python -m unittest discover -s tests -v
+
+clean:
+	rm -rf build

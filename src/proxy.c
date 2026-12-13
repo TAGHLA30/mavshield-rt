@@ -1,0 +1,187 @@
+/*
+ * MAVShield-RT: UDP proxy.
+ *
+ * Both sides send to us first; we learn their address from the first packet.
+ * Every datagram is split into MAVLink frames. Only frames with a good CRC are
+ * forwarded; everything else is dropped (fail closed).
+ */
+#include "proxy.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <ardupilotmega/mavlink.h>
+
+/* A peer keeps its "lock" until it is silent for this long. */
+#define PEER_TIMEOUT_MS 3000
+
+typedef enum { SIDE_GCS = 0, SIDE_DRONE = 1 } side_t;
+
+typedef struct {
+    int fd;
+    struct sockaddr_in peer;
+    int has_peer;
+    int64_t last_seen_ms;
+    uint64_t forwarded;  /* frames received on this side and sent on */
+    uint64_t bad;        /* broken frames (CRC, unknown ID) */
+    uint64_t dropped;    /* datagrams from a stranger, or no destination yet */
+} link_t;
+
+static const char *const side_name[] = { "GCS", "DRONE" };
+
+static int64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int open_udp(uint16_t port)
+{
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+        perror("socket");
+        return -1;
+    }
+
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(port);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+        fprintf(stderr, "bind port %u: %s\n", (unsigned)port, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
+{
+    return a->sin_addr.s_addr == b->sin_addr.s_addr && a->sin_port == b->sin_port;
+}
+
+/*
+ * Lock the first sender as the peer of this link. Returns 1 if `from` is the
+ * locked peer. A second sender cannot steal the replies while the peer is alive.
+ */
+static int update_peer(link_t *l, side_t side, const struct sockaddr_in *from)
+{
+    int64_t now = now_ms();
+    if (!l->has_peer ||
+        (!same_addr(&l->peer, from) && now - l->last_seen_ms > PEER_TIMEOUT_MS)) {
+        l->peer = *from;
+        l->has_peer = 1;
+        printf("[proxy] %s peer is %s:%u\n", side_name[side],
+               inet_ntoa(from->sin_addr), (unsigned)ntohs(from->sin_port));
+    }
+    if (!same_addr(&l->peer, from))
+        return 0;
+    l->last_seen_ms = now;
+    return 1;
+}
+
+static void forward(link_t *in, link_t *out, side_t side,
+                    const mavlink_message_t *msg, int verbose)
+{
+    uint8_t wire[MAVLINK_MAX_PACKET_LEN];
+    uint16_t len = mavlink_msg_to_send_buffer(wire, msg);
+
+    if (!out->has_peer ||
+        sendto(out->fd, wire, len, 0, (const struct sockaddr *)&out->peer,
+               sizeof out->peer) != (ssize_t)len) {
+        in->dropped++;
+        return;
+    }
+    in->forwarded++;
+    if (verbose)
+        printf("[proxy] %s sys=%u msg=%u len=%u\n", side_name[side],
+               (unsigned)msg->sysid, (unsigned)msg->msgid, (unsigned)len);
+}
+
+/* Read one datagram from `in` and forward every good frame to `out`. */
+static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
+{
+    static uint8_t buf[65535];
+    struct sockaddr_in from;
+    socklen_t from_len = sizeof from;
+    ssize_t n = recvfrom(in->fd, buf, sizeof buf, 0,
+                         (struct sockaddr *)&from, &from_len);
+    if (n <= 0)
+        return;
+
+    /* The drone link accepts one source only. Other sources on the GCS link are
+     * still read, so that their commands are inspected like any other. */
+    if (!update_peer(in, side, &from) && side == SIDE_DRONE) {
+        in->dropped++;
+        return;
+    }
+
+    /* Fresh parser for each datagram: a broken or cut frame from one sender
+     * can never change how the next sender's bytes are read. */
+    mavlink_message_t rx, msg;
+    mavlink_status_t state, status;
+    memset(&rx, 0, sizeof rx);
+    memset(&state, 0, sizeof state);
+
+    for (ssize_t i = 0; i < n; i++) {
+        uint8_t r = mavlink_frame_char_buffer(&rx, &state, buf[i], &msg, &status);
+        if (r == MAVLINK_FRAMING_OK) {
+            forward(in, out, side, &msg, verbose);
+        } else if (r != MAVLINK_FRAMING_INCOMPLETE) {
+            in->bad++;
+            state.parse_state = MAVLINK_PARSE_STATE_IDLE;
+        }
+    }
+}
+
+int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
+{
+    link_t links[2];
+    memset(links, 0, sizeof links);
+
+    links[SIDE_GCS].fd = open_udp(cfg->gcs_port);
+    if (links[SIDE_GCS].fd < 0)
+        return -1;
+    links[SIDE_DRONE].fd = open_udp(cfg->drone_port);
+    if (links[SIDE_DRONE].fd < 0) {
+        close(links[SIDE_GCS].fd);
+        return -1;
+    }
+
+    printf("[proxy] listening: GCS side udp/%u, drone side udp/%u\n",
+           (unsigned)cfg->gcs_port, (unsigned)cfg->drone_port);
+
+    struct pollfd fds[2] = {
+        { links[SIDE_GCS].fd, POLLIN, 0 },
+        { links[SIDE_DRONE].fd, POLLIN, 0 },
+    };
+
+    while (!*stop) {
+        if (poll(fds, 2, 200) <= 0)
+            continue;
+        if (fds[SIDE_GCS].revents & POLLIN)
+            handle_datagram(&links[SIDE_GCS], &links[SIDE_DRONE], SIDE_GCS,
+                            cfg->verbose);
+        if (fds[SIDE_DRONE].revents & POLLIN)
+            handle_datagram(&links[SIDE_DRONE], &links[SIDE_GCS], SIDE_DRONE,
+                            cfg->verbose);
+    }
+
+    for (int s = 0; s < 2; s++) {
+        printf("[proxy] %s: forwarded=%llu bad=%llu dropped=%llu\n", side_name[s],
+               (unsigned long long)links[s].forwarded,
+               (unsigned long long)links[s].bad,
+               (unsigned long long)links[s].dropped);
+        close(links[s].fd);
+    }
+    return 0;
+}
