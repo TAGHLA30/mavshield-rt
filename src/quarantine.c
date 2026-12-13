@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "eventlog.h"
+
 #define MAX_LINES_PER_SECOND 5
 
 int quarantine_open(quarantine_t *q, const char *log_path)
@@ -50,6 +52,9 @@ void quarantine_add(quarantine_t *q, reason_t reason, const mavlink_message_t *m
     printf("[%s] %s msg=%u command=%d sys=%u from %s\n",
            reason_is_alert(reason) ? "ALERT" : "BLOCKED", reason_name(reason),
            (unsigned)msg->msgid, command_of(msg), (unsigned)msg->sysid, source);
+    eventlog_write(reason_is_alert(reason) ? EVENT_ALERT : EVENT_BLOCK,
+                   "%s msg=%u command=%d sys=%u from %s", reason_name(reason),
+                   (unsigned)msg->msgid, command_of(msg), (unsigned)msg->sysid, source);
 
     if (!q->log)
         return;
@@ -75,6 +80,8 @@ void quarantine_close(quarantine_t *q)
         if (q->count[r])
             printf("[quarantine] %s=%llu\n", reason_name((reason_t)r),
                    (unsigned long long)q->count[r]);
+    eventlog_write(EVENT_INFO, "totals: blocked=%llu alerts=%llu",
+                   (unsigned long long)q->blocked, alerts);
     if (q->log)
         fclose(q->log);
     q->log = NULL;

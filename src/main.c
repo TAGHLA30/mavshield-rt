@@ -28,23 +28,25 @@ static int parse_port(const char *s, uint16_t *out)
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-v]\n"
+            "usage: %s [-g gcs_port] [-d drone_port] [-b file] [-k file] [-q file] [-l file] [-s file] [-v]\n"
             "  -g  UDP port for the ground station (default 14550)\n"
             "  -d  UDP port for the drone          (default 14560)\n"
             "  -b  learn normal traffic from this CSV (drone_sim.py --log)\n"
             "  -k  require MAVLink 2 signed GCS messages (key: 64 hex characters)\n"
             "  -q  write blocked messages to this CSV file\n"
             "  -l  on exit, write the latency histogram to this CSV file\n"
+            "  -s  security event log (default mavshield-events.log; QNX uses slog2)\n"
             "  -v  print every forwarded message\n",
             prog);
 }
 
 int main(int argc, char **argv)
 {
-    proxy_config_t cfg = { .gcs_port = 14550, .drone_port = 14560 };
+    proxy_config_t cfg = { .gcs_port = 14550, .drone_port = 14560,
+                           .event_log = "mavshield-events.log" };
     int opt;
 
-    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:vh")) != -1) {
+    while ((opt = getopt(argc, argv, "g:d:b:k:q:l:s:vh")) != -1) {
         switch (opt) {
         case 'g':
             if (parse_port(optarg, &cfg.gcs_port) == 0)
@@ -64,6 +66,9 @@ int main(int argc, char **argv)
             break;
         case 'k':
             cfg.key_file = optarg;
+            break;
+        case 's':
+            cfg.event_log = optarg;
             break;
         case 'q':
             cfg.quarantine_log = optarg;

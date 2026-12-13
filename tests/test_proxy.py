@@ -43,10 +43,12 @@ class GatewayCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
         self.addCleanup(folder.cleanup)
         self.log_path = os.path.join(folder.name, "quarantine.csv")
+        self.events_path = os.path.join(folder.name, "events.log")
         self.gcs_addr = ("127.0.0.1", gcs_port)
         self.drone_addr = ("127.0.0.1", drone_port)
         self.proc = subprocess.Popen(
-            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path, *self.extra_args],
+            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path,
+             "-s", self.events_path, *self.extra_args],
             stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.stop)
         while "listening" not in (line := self.proc.stdout.readline()):
@@ -64,6 +66,8 @@ class GatewayCase(unittest.TestCase):
         self.assertEqual(self.drone.recv(2048), heartbeat(255))
 
     def stop(self):
+        if self.proc.stdout.closed:
+            return
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGINT)
         self.proc.communicate(timeout=5)
@@ -111,6 +115,19 @@ class ProxyTest(GatewayCase):
             self.drone.sendto(heartbeat(1), self.drone_addr)
             self.assertEqual(self.gcs.recv(2048), heartbeat(1))
             self.assertNothingArrives(stranger)
+
+
+class EventLogTest(GatewayCase):
+    def test_security_events_reach_the_file_log(self):
+        broken_in = heartbeat(1)  # drone ID on the GCS side
+        self.gcs.sendto(broken_in, self.gcs_addr)
+        self.assertNothingArrives(self.drone)
+        self.stop()
+        with open(self.events_path) as f:
+            text = f.read()
+        for expected in ("INFO gateway started", "BLOCK SPOOFED_DRONE_ID",
+                         "INFO totals: blocked=1 ", "INFO gateway stopped"):
+            self.assertIn(expected, text)
 
 
 class LatencyTest(GatewayCase):

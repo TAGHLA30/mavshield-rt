@@ -21,6 +21,7 @@
 #include <ardupilotmega/mavlink.h>
 
 #include "detect.h"
+#include "eventlog.h"
 #include "latency.h"
 #include "quarantine.h"
 #include "signing.h"
@@ -161,6 +162,8 @@ static void print_state_changes(void)
     flight_state_t s = flight_state(&detector.flight, now_ms());
     if (s != last) {
         printf("[state] %s -> %s\n", flight_state_name(last), flight_state_name(s));
+        eventlog_write(EVENT_INFO, "flight state %s -> %s",
+                       flight_state_name(last), flight_state_name(s));
         last = s;
     }
 }
@@ -254,6 +257,11 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
         return -1;
     }
 
+    if (cfg->event_log && eventlog_open(cfg->event_log) < 0)
+        return -1;
+    eventlog_write(EVENT_INFO, "gateway started, signing %s",
+                   signing_enabled() ? "required" : "not required");
+
     printf("[proxy] listening: GCS side udp/%u, drone side udp/%u\n",
            (unsigned)cfg->gcs_port, (unsigned)cfg->drone_port);
 
@@ -282,6 +290,8 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
         close(links[s].fd);
     }
     quarantine_close(&quarantine);
+    eventlog_write(EVENT_INFO, "gateway stopped");
+    eventlog_close();
     latency_print(&latency);
     if (cfg->latency_csv && latency_write_csv(&latency, cfg->latency_csv) != 0)
         return -1;
