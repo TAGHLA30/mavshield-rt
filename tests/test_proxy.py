@@ -131,6 +131,32 @@ class ProxyTest(GatewayCase):
             self.assertNothingArrives(stranger)
 
 
+class JunkFirstTest(GatewayCase):
+    """Junk packets reach both ports before the real drone and ground station."""
+
+    def handshake(self):
+        self.junk = udp_socket()
+        self.addCleanup(self.junk.close)
+        bad_crc = bytearray(heartbeat(255))
+        bad_crc[-1] ^= 0xFF
+        for data in (b"not mavlink", bytes(bad_crc), heartbeat(255)[:8]):
+            self.junk.sendto(data, self.gcs_addr)
+            self.junk.sendto(data, self.drone_addr)
+        time.sleep(0.2)
+        super().handshake()
+
+    def test_real_drone_and_operator_still_get_their_roles(self):
+        # the drone's telemetry reaches the operator, not the junk sender
+        self.drone.sendto(heartbeat(1), self.drone_addr)
+        self.assertEqual(self.gcs.recv(2048), heartbeat(1))
+        self.assertNothingArrives(self.junk)
+        # and only the operator may change things
+        mav = mavlink.MAVLink(None, srcSystem=255, srcComponent=190)
+        arm = mav.command_long_encode(1, 1, 400, 0, 1, 0, 0, 0, 0, 0, 0).pack(mav)
+        self.gcs.sendto(arm, self.gcs_addr)
+        self.assertEqual(self.drone.recv(2048), arm)
+
+
 class EventLogTest(GatewayCase):
     def test_security_events_reach_the_file_log(self):
         broken_in = heartbeat(1)  # drone ID on the GCS side

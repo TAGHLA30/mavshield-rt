@@ -19,7 +19,7 @@
 
 ### Done and tested on Linux only
 
-Unit tests (42), including the policy cases, bad signatures and old timestamps.
+Unit tests (43), including the policy cases, bad signatures and old timestamps.
 
 ### Not done
 
@@ -38,7 +38,7 @@ QEMU VM, not hardware. Latest runs:
 - End-to-end benchmark, 3 runs each: results/COMPARISON.md. attack_normal p99:
   790 us (one process), 994 us (-m), 227 us (Linux, no VM).
 - results/qnx/BENCHMARK.md is an older single run (before the logger thread).
-- Linux: 42 tests pass.
+- Linux: 43 tests pass.
 
 ### /dev/mavshield on QNX: real output (13 Dec 2026, final program, -m)
 
@@ -132,6 +132,47 @@ results/COMPARISON.md):
 - VM with 4 busy loops: p99 430 us (normal) and 338 us (attack_normal) with
   priorities; 4.9 s and 8.9 s without, and real messages were lost.
 
+### Fixed: junk packets could take the operator role
+
+The address was recorded before the packet was checked. Junk sent first to both
+ports took both roles: the real ground station got no telemetry and the flight
+could not start (reproduced on Linux and QNX with sim/junk_first.py). Now a role
+is given only for a valid frame. The drone link had the same flaw and the same
+fix.
+
+QNX, old binary:
+
+```
+gateway on QNX 8.0 in QEMU/KVM, user networking
+operator flight ok: False
+bytes sent back to the junk sender: 21
+[proxy] GCS peer is 10.0.2.2:33111
+[proxy] DRONE peer is 10.0.2.2:33111
+[proxy] DRONE peer is 10.0.2.2:35932
+[proxy] GCS: forwarded=22 bad=1 dropped=0
+[proxy] DRONE: forwarded=165 bad=1 dropped=49
+[quarantine] blocked=0 alerts=0
+[gcs] TIMEOUT waiting for: drone heartbeat
+```
+
+QNX, fixed binary:
+
+```
+gateway on QNX 8.0 in QEMU/KVM, user networking
+operator flight ok: True
+bytes sent back to the junk sender: 0
+[proxy] DRONE peer is 10.0.2.2:52871
+[proxy] GCS peer is 10.0.2.2:60982
+[proxy] GCS: forwarded=32 bad=1 dropped=0
+[proxy] DRONE: forwarded=222 bad=1 dropped=24
+[quarantine] blocked=0 alerts=0
+
+Regression on QNX after the fix (1 attacked flight, 5 clean): 15/15, 0 false
+alarms. The published results in results/ are from the build before this fix.
+```
+
+This does **not** stop UDP address spoofing.
+
 ## 3. NEEDS USER
 
 Nothing needed sudo or a password. No bridge network was set up.
@@ -190,9 +231,9 @@ do not use `--force`.
 
 - Own simulators and own attacks only. QNX only in a virtual machine.
 - 100% detection means "all our scripted attacks", not all real attacks.
-- Without -k the source check trusts an IP address and port. The role is taken
-  by the first UDP packet, even a junk one (address recorded before parsing).
-  Possible fix, not done: record it only after a valid MAVLink frame.
+- Without -k the source check trusts an IP address and port. A role is given
+  only for a valid MAVLink frame (and valid signature with -k), but valid frames
+  are easy to make, and this does **not** stop address spoofing.
 - With -k, a ground station clock more than 60 s behind gets every message
   rejected, also emergency commands.
 - Signing protects GCS-to-drone only. Drone telemetry is trusted.

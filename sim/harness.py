@@ -46,7 +46,8 @@ def script(name):
 class Flight:
     """One gateway + one drone simulator + (on demand) one ground station."""
 
-    def __init__(self, name, gateway_args=(), drone_args=()):
+    def __init__(self, name, gateway_args=(), drone_args=(), before_drone=None):
+        self.before_drone = before_drone  # runs when only the gateway is up
         os.makedirs(WORK, exist_ok=True)
         self.path = lambda suffix: os.path.join(WORK, f"{name}.{suffix}")
         self.qlog = self.path("quarantine.csv")
@@ -103,6 +104,8 @@ class Flight:
                 BINARY, "-g", str(GCS_PORT), "-d", str(DRONE_PORT), "-q", self.qlog,
                 *self.gateway_args])
             time.sleep(0.2)
+        if self.before_drone:
+            self.before_drone()
         self.drone = self._start("drone.txt", [
             sys.executable, "-u", script("drone_sim.py"),
             "--url", f"udpout:127.0.0.1:{DRONE_PORT}",

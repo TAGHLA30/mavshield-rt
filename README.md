@@ -71,7 +71,7 @@ The gateway does not know who a person is. It only knows where a packet came
 from, or whether it is signed.
 
 - **Without `-k` (default):** the *main ground station* is the first UDP address
-  and port that sends to the GCS port. It keeps that role until it is silent for
+  and port that sends a **valid MAVLink message** (good CRC) to the GCS port. It keeps that role until it is silent for
   30 s. Its LAND/RTL always pass. The same command from any other address or port
   is blocked (`UNKNOWN_SOURCE`). The MAVLink system ID is not used for this,
   because anyone can write any ID.
@@ -84,9 +84,11 @@ from, or whether it is signed.
   forge the operator's address and port is treated as the operator. Their
   LAND/RTL then pass, with no rate limit and no replay check. We did not test a
   spoofing attack; this follows from how the check works.
-- Whoever sends first wins. An attacker who sends before the operator, or after
-  30 s of operator silence, takes the role. **Even a junk packet takes it**,
-  because the address is recorded before the packet is checked.
+- Whoever sends the first valid message wins. An attacker who sends a correct
+  MAVLink message before the operator, or after 30 s of operator silence, takes
+  the role. Junk packets do not take it (`sim/junk_first.py` tests this), but
+  valid MAVLink messages are easy to make.
+- Checking the message does **not** stop address spoofing.
 - With `-k`, a stolen key defeats the check. Just after a gateway restart, a
   recorded signed message less than 60 s old can be accepted once more.
 - So on a shared or radio network, use `-k`.
@@ -388,6 +390,9 @@ latency measured. We did not reproduce these papers or compare against them.
   ground station before use.
 - Tested with our simulators only: no ArduPilot SITL, no real drone, and QNX
   only in a virtual machine.
+- The result tables were measured before the last small fix (operator role only
+  after a valid message). After it we ran `sim/junk_first.py` and a short attack
+  evaluation (15/15) on QNX.
 - The unit tests run on Linux. On QNX we ran the benchmark, the attack
   evaluation and a signed flight.
 - Without `-m` the detectors run in the same process as the parser. With `-m`,

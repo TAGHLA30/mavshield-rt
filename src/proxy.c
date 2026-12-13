@@ -91,8 +91,9 @@ static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
 }
 
 /*
- * Lock the first sender as the peer of this link. Returns 1 if `from` is the
- * locked peer. A second sender cannot steal the replies while the peer is alive,
+ * Lock the first sender as the peer of this link. Call this only for a valid
+ * MAVLink frame (good CRC, and good signature if signing is on), so that junk
+ * cannot take or keep a role. Returns 1 if `from` is the locked peer. A second sender cannot steal the replies while the peer is alive,
  * unless it proved who it is (`take` = valid signature).
  */
 static int update_peer(link_t *l, side_t side, const struct sockaddr_in *from,
@@ -204,16 +205,8 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
     if (n <= 0)
         return;
 
-    /* The drone link accepts one source only. Other sources on the GCS link are
-     * still read, so that their messages are inspected. */
-    /* With signing, the address proves nothing: only a signed message may
-     * claim the GCS role (see below). */
+    /* With signing, the address proves nothing: a signed sender takes over. */
     int signed_link = side == SIDE_GCS && signing_enabled();
-    int primary = signed_link ? 0 : update_peer(in, side, &from, 0);
-    if (!primary && side == SIDE_DRONE) {
-        in->dropped++;
-        return;
-    }
 
     /* Fresh parser for each datagram: a broken or cut frame from one sender
      * can never change how the next sender's bytes are read. */
@@ -238,9 +231,14 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
             latency_add(&latency, latency_ns(start, end));
             start = end;
         } else if (r == MAVLINK_FRAMING_OK) {
-            if (signed_link)
-                primary = update_peer(in, side, &from, 1);
-            inspect(in, out, side, &msg, &from, primary, verbose);
+            /* Only now, with a valid frame, can the sender get the role.
+             * The drone link accepts one source only. Other sources on the
+             * GCS link are still inspected. */
+            int primary = update_peer(in, side, &from, signed_link);
+            if (!primary && side == SIDE_DRONE)
+                in->dropped++;
+            else
+                inspect(in, out, side, &msg, &from, primary, verbose);
             /* parse + detect + send (or quarantine) of this message */
             uint64_t end = latency_now();
             if (side == SIDE_GCS)
