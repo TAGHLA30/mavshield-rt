@@ -69,10 +69,17 @@ def main():
                     help="where to send (the gateway GCS port)")
     ap.add_argument("--alt", type=float, default=20.0, help="takeoff height, metres")
     ap.add_argument("--mission-time", type=float, default=26.0, help="seconds in AUTO")
+    ap.add_argument("--key", help="file with 64 hex characters: sign our messages")
     ap.add_argument("--capture", help="save sent command frames (for the replay attack)")
     args = ap.parse_args()
 
     gcs = GCS(args.url)
+    if args.key:
+        with open(args.key) as f:
+            key = bytes.fromhex(f.read().strip())
+        # telemetry from the drone is not signed, so accept it
+        gcs.conn.setup_signing(key, sign_outgoing=True,
+                               allow_unsigned_callback=lambda *_: True)
     if args.capture:
         gcs.capture = open(args.capture, "w")
     gcs.wait("drone heartbeat", lambda s: "HEARTBEAT" in s, 10.0)

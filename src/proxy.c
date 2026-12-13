@@ -23,6 +23,7 @@
 #include "detect.h"
 #include "latency.h"
 #include "quarantine.h"
+#include "signing.h"
 
 /* A peer keeps its "lock" until it is silent for this long. It is longer on the
  * GCS side: whoever takes that lock is allowed to send commands. */
@@ -84,12 +85,14 @@ static int same_addr(const struct sockaddr_in *a, const struct sockaddr_in *b)
 
 /*
  * Lock the first sender as the peer of this link. Returns 1 if `from` is the
- * locked peer. A second sender cannot steal the replies while the peer is alive.
+ * locked peer. A second sender cannot steal the replies while the peer is alive,
+ * unless it proved who it is (`take` = valid signature).
  */
-static int update_peer(link_t *l, side_t side, const struct sockaddr_in *from)
+static int update_peer(link_t *l, side_t side, const struct sockaddr_in *from,
+                       int take)
 {
     int64_t now = now_ms();
-    if (!l->has_peer ||
+    if (!l->has_peer || (take && !same_addr(&l->peer, from)) ||
         (!same_addr(&l->peer, from) && now - l->last_seen_ms > peer_timeout_ms[side])) {
         l->peer = *from;
         l->has_peer = 1;
@@ -175,7 +178,10 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
 
     /* The drone link accepts one source only. Other sources on the GCS link are
      * still read, so that their messages are inspected. */
-    int primary = update_peer(in, side, &from);
+    /* With signing, the address proves nothing: only a signed message may
+     * claim the GCS role (see below). */
+    int signed_link = side == SIDE_GCS && signing_enabled();
+    int primary = signed_link ? 0 : update_peer(in, side, &from, 0);
     if (!primary && side == SIDE_DRONE) {
         in->dropped++;
         return;
@@ -187,11 +193,23 @@ static void handle_datagram(link_t *in, link_t *out, side_t side, int verbose)
     mavlink_status_t state, status;
     memset(&rx, 0, sizeof rx);
     memset(&state, 0, sizeof state);
+    if (side == SIDE_GCS)
+        signing_attach(&state);
 
     uint64_t start = latency_now();
     for (ssize_t i = 0; i < n; i++) {
         uint8_t r = mavlink_frame_char_buffer(&rx, &state, buf[i], &msg, &status);
-        if (r == MAVLINK_FRAMING_OK) {
+        if (r == MAVLINK_FRAMING_BAD_SIGNATURE) {
+            char name[32];
+            snprintf(name, sizeof name, "%s:%u", inet_ntoa(from.sin_addr),
+                     (unsigned)ntohs(from.sin_port));
+            quarantine_add(&quarantine, R_BAD_SIGNATURE, &msg, name, now_ms());
+            uint64_t end = latency_now();
+            latency_add(&latency, latency_ns(start, end));
+            start = end;
+        } else if (r == MAVLINK_FRAMING_OK) {
+            if (signed_link)
+                primary = update_peer(in, side, &from, 1);
             inspect(in, out, side, &msg, &from, primary, verbose);
             /* parse + detect + send (or quarantine) of this message */
             uint64_t end = latency_now();
@@ -210,6 +228,11 @@ int proxy_run(const proxy_config_t *cfg, const volatile sig_atomic_t *stop)
     link_t links[2];
     memset(links, 0, sizeof links);
     detect_init(&detector);
+    if (cfg->key_file) {
+        if (signing_load(cfg->key_file) < 0)
+            return -1;
+        printf("[signing] GCS messages must be signed\n");
+    }
     latency_init(&latency);
     if (cfg->baseline_log) {
         long n = baseline_load(&detector.baseline, cfg->baseline_log);

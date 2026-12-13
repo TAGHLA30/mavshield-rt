@@ -25,6 +25,7 @@ typedef enum {
     R_CONFIG_IN_FLIGHT,
     R_REPLAY,
     R_UNKNOWN_SOURCE,
+    R_BAD_SIGNATURE,
     /* alerts: reported, but the message is not held. Keep them last. */
     R_GPS_JUMP,
     R_ANOMALY,

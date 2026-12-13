@@ -54,7 +54,10 @@ class GatewayCase(unittest.TestCase):
         self.gcs, self.drone = udp_socket(), udp_socket()
         self.addCleanup(self.gcs.close)
         self.addCleanup(self.drone.close)
-        # Each side says hello so the proxy learns its address.
+        self.handshake()
+
+    def handshake(self):
+        """Each side says hello so the proxy learns its address."""
         self.drone.sendto(heartbeat(1), self.drone_addr)
         time.sleep(0.05)
         self.gcs.sendto(heartbeat(255), self.gcs_addr)

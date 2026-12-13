@@ -11,6 +11,7 @@ typedef struct {
     int verbose;          /* print one line per forwarded message */
     const char *baseline_log;   /* normal-flight CSV to learn from, or NULL */
     const char *latency_csv;    /* histogram of GCS-side latency, or NULL */
+    const char *key_file;       /* require signed GCS messages, or NULL */
     const char *quarantine_log; /* CSV file for blocked messages, or NULL */
 } proxy_config_t;
 
