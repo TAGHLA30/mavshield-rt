@@ -21,3 +21,7 @@
   The normal-flight numbers show the cost of a message that is really forwarded.
 - The latency chart is a plain SVG made by sim/plot_latency.py (no matplotlib).
 - The QNX timer code (ClockCycles) is written but not compiled or tested yet.
+- The main ground station keeps its lock for 30 s of silence. After that the next
+  sender takes over. A restarted ground station must wait 30 s or the gateway
+  must be restarted. Real protection needs MAVLink 2 signing (not done).
+- MAVLink 2 signing check (optional item) was not done.

@@ -24,8 +24,9 @@
 #include "latency.h"
 #include "quarantine.h"
 
-/* A peer keeps its "lock" until it is silent for this long. */
-#define PEER_TIMEOUT_MS 3000
+/* A peer keeps its "lock" until it is silent for this long. It is longer on the
+ * GCS side: whoever takes that lock is allowed to send commands. */
+static const int64_t peer_timeout_ms[2] = { 30000, 3000 };
 
 typedef enum { SIDE_GCS = 0, SIDE_DRONE = 1 } side_t;
 
@@ -89,7 +90,7 @@ static int update_peer(link_t *l, side_t side, const struct sockaddr_in *from)
 {
     int64_t now = now_ms();
     if (!l->has_peer ||
-        (!same_addr(&l->peer, from) && now - l->last_seen_ms > PEER_TIMEOUT_MS)) {
+        (!same_addr(&l->peer, from) && now - l->last_seen_ms > peer_timeout_ms[side])) {
         l->peer = *from;
         l->has_peer = 1;
         printf("[proxy] %s peer is %s:%u\n", side_name[side],

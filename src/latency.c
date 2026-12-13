@@ -57,8 +57,11 @@ uint64_t latency_percentile(const latency_t *l, double percent)
     uint64_t seen = 0;
     for (int i = 0; i < LATENCY_BUCKETS; i++) {
         seen += l->hist[i];
-        if (seen > wanted)
-            return (uint64_t)(i + 1) * LATENCY_BUCKET_NS;
+        if (seen > wanted) {
+            /* upper edge of the bucket, but never above the real maximum */
+            uint64_t edge = (uint64_t)(i + 1) * LATENCY_BUCKET_NS;
+            return edge < l->max_ns ? edge : l->max_ns;
+        }
     }
     return l->max_ns;
 }

@@ -10,6 +10,19 @@ WORK = os.path.join(ROOT, "build", "work")
 GCS_PORT, DRONE_PORT, CONTROL_PORT = 24550, 24560, 24570
 
 
+def mav_frames(sysid):
+    """A tiny helper to build frames that claim to come from `sysid`."""
+    os.environ["MAVLINK20"] = "1"
+    from pymavlink.dialects.v20 import ardupilotmega as mavlink
+
+    class Frames:
+        def heartbeat(self):
+            m = mavlink.MAVLink(None, srcSystem=sysid, srcComponent=1)
+            return m.heartbeat_encode(2, 3, 0, 0, 3).pack(m)
+
+    return Frames()
+
+
 def script(name):
     return os.path.join(ROOT, "sim", name)
 
