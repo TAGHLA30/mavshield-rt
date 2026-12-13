@@ -96,11 +96,15 @@ EXPECTED = {
 }
 
 
+def parse_reasons(lines):
+    return [row["reason"] for row in csv.DictReader(lines)]
+
+
 def read_reasons(path):
     """Reasons written by the gateway to its quarantine log."""
     try:
         with open(path, newline="") as f:
-            return [row["reason"] for row in csv.DictReader(f)]
+            return parse_reasons(f)
     except FileNotFoundError:
         sys.exit(f"cannot read {path} (start mavshield with -q {path})")
 

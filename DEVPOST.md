@@ -1,7 +1,7 @@
 # Devpost submission text (draft)
 
 > Before you submit: fill or remove every line in **[brackets]**. Do not claim a
-> feature that does not run. A QNX hackathon entry needs the QNX port first.
+> feature that does not run.
 
 **Project name:** MAVShield-RT
 
@@ -35,7 +35,9 @@ MAVShield-RT sits between the ground station and the drone.
 - Fake drone, fake ground station and attack scripts in Python with pymavlink.
 - A small learned detector: a table of which message usually follows which.
 - Latency measured for every message, and a benchmark with 4 load tests.
-- **[Add only after it is built and tested on QNX.]**
+- Built with `qcc` and run on QNX 8.0 in QEMU, without root (user networking).
+- On QNX, security events go to the system logger, slog2, and latency is
+  measured with `ClockCycles()`.
 
 ## Challenges
 
@@ -47,31 +49,34 @@ MAVShield-RT sits between the ground station and the drone.
 
 ## Accomplishments
 
-- 75 of 75 scripted attacks detected (15 attack types, 5 flights each).
-- 0 false alarms in 5 clean flights (444 ground station messages).
-- The drone executed 0 attack commands, and all 5 attacked flights still finished.
-- Flood of 10,000 messages/s: 0 of 1400 real HEARTBEAT and position messages lost;
-  end-to-end p99 260 µs, worst 1.2 ms.
-- Inside the gateway, under a flood of 100,000 messages: 99% within 5.2 µs.
+On QNX 8.0 in a QEMU virtual machine:
 
-These numbers are from Linux, with our own simulators and attack scripts. We do
-not claim constant processing time, and we have not measured on QNX yet.
+- 75 of 75 scripted attacks detected, 0 false alarms in 5 clean flights.
+- The drone executed 0 attack commands, and all attacked flights still finished.
+- Flood of 10,000 messages/s: no real HEARTBEAT or position message lost,
+  end-to-end p99 0.66 ms, worst 1.1 ms.
+
+These use our own simulators and attack scripts. They are virtual machine
+numbers, not a timing guarantee, and not real hardware.
 
 ## What we learned
 
 - Simple rules that know the flight state are strong and easy to explain.
 - Security code must say "no" when it does not know the state.
-- **[Write one or two things you learned about QNX, after the port.]**
+- The same POSIX C code built on QNX with very small changes. The logger needs
+  `-lslog2`.
+- **[Add something you learned yourself.]**
 
 ## What's next
 
-- The QNX 8.0 port, and timing measurements there.
+- A QNX resource manager for status, detectors in separate processes with message
+  passing, real-time priorities, and measurements on real hardware.
 - Test with ArduPilot SITL, then a real Pixhawk over the radio link.
 - PX4 flight modes.
 
 ## Built with
 
-C, MAVLink, Python, pymavlink. **[Add QNX 8.0 only after the port works.]**
+QNX 8.0, C, MAVLink, QEMU, Python, pymavlink
 
 ## Links
 

@@ -4,8 +4,8 @@ import csv
 import json
 import os
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RESULTS = os.path.join(ROOT, "results")
+from harness import RESULTS, TARGET
+
 
 # (label, upper limit in microseconds, not included)
 BINS = [("&lt; 1", 1), ("1–2", 2), ("2–5", 5), ("5–10", 10), ("10–20", 20),
@@ -44,7 +44,7 @@ def main():
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" '
            f'width="{WIDTH}" height="{HEIGHT}" font-family="system-ui, sans-serif">',
            f'<rect width="100%" height="100%" fill="{SURFACE}"/>',
-           text(LEFT, 30, "Time per message inside the gateway, under flood (Linux)",
+           text(LEFT, 30, f"Gateway time per message under flood ({TARGET.split(',')[0]})",
                 18, INK, "start", 600),
            text(LEFT, 52, f"{int(s['messages']):,} messages · average {s['avg_us']:.1f} µs · "
                 f"99% within {s['p99_us']:.1f} µs · slowest {s['max_us']:.1f} µs",

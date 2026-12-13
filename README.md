@@ -6,8 +6,8 @@ they reach the drone.
 
 Built for the QNX Global Hackathon (category: Robotics & Medical).
 
-> **Status:** the gateway runs and is tested on **Linux** only. It has **not yet
-> been built or run on QNX** (see [Why QNX?](#why-qnx)).
+> **Status:** the gateway builds with `qcc` and runs on **QNX 8.0** (x86_64, in a
+> QEMU virtual machine) and on Linux. It has not run on real drone hardware.
 
 ## The problem
 
@@ -93,31 +93,41 @@ gateway's, all its messages are rejected.
 
 ## Security log
 
-Blocks, alerts and flight-state changes are written to `mavshield-events.log`
-(option `-s`). Blocked messages also go to the quarantine CSV (option `-q`).
+Blocks, alerts and flight-state changes go to **slog2** on QNX (read them with
+`slog2info | grep mavshield`) and to `mavshield-events.log` on Linux (option `-s`). Blocked messages also go to the quarantine CSV (option `-q`).
 Each kind of event is limited to 5 lines per second, so a flood cannot slow the
 gateway down; the totals are written when the gateway stops.
 
-## Results (Linux, our own simulators)
+## Results
 
-Full tables: [results/RESULTS.md](results/RESULTS.md) (detection) and
-[results/BENCHMARK.md](results/BENCHMARK.md) (latency).
+### On QNX 8.0 (QEMU/KVM virtual machine)
+
+Full tables: [detection](results/qnx/RESULTS.md) and
+[latency benchmark](results/qnx/BENCHMARK.md).
 
 - 75 of 75 scripted attacks detected (15 attack types, 5 flights each).
-- 0 false alarms in 5 clean flights (444 ground station messages).
+- 0 false alarms in 5 clean flights (442 ground station messages).
 - The drone executed 0 attack commands, and all 5 attacked flights still finished.
-- Flood of 10,000 messages/s: 0 of 1400 real HEARTBEAT and position messages lost;
-  end-to-end p99 260 µs, worst 1.2 ms.
-- Inside the gateway, under a flood of 100,000 messages: 99% within 5.2 µs.
+- Flood of 10,000 messages/s: 0 of 1400 real HEARTBEAT and position messages
+  lost; end-to-end p99 0.66 ms, worst 1.1 ms.
+- Inside the gateway, under a flood of 100,000 messages: 99% within 30 µs, worst
+  0.70 ms.
 
-![Latency under flood](results/latency_flood.svg)
+![Latency under flood on QNX](results/qnx/latency_flood.svg)
+
+These are **virtual machine** numbers with QEMU user networking and no real-time
+priority set. They are not a timing guarantee, and we do **not** claim constant
+processing time. We measure timing predictability on QNX 8.0; real hardware is
+still to be measured.
+
+### On Linux (same PC, no virtual machine)
+
+[Detection](results/RESULTS.md) (75/75, 0 false alarms) and
+[latency](results/BENCHMARK.md). Do not compare the two directly: the QNX numbers
+include the virtual machine and its network.
 
 The attacks were written by the same team as the detectors, on a simulator. A
 high detection rate here does **not** mean the gateway stops every real attack.
-
-We do **not** claim constant processing time. Linux on a normal PC gives no such
-guarantee. Goal: we measure timing predictability on QNX 8.0. That measurement
-is not done yet.
 
 ## Build and run (Linux)
 
@@ -162,17 +172,41 @@ must keep working when one part of it fails. QNX 8.0 is a microkernel real-time
 OS with priority-based scheduling, message passing between isolated processes,
 resource managers and a system logger. That matches this job.
 
-**QNX features used by MAVShield-RT today: none that we can list.** We list a
-feature here only after it runs and is tested on QNX, with the file and function
-so that it can be checked. This has not happened yet.
+**QNX-specific APIs that MAVShield-RT uses today** (built and run on QNX 8.0):
 
-The code is plain POSIX C and the `Makefile` has a `qnx` target that uses `qcc`
-(not tried yet):
+| Feature | Where | How we checked it |
+|---|---|---|
+| System logger **slog2**: `slog2_register()`, `slog2c()` | `eventlog_open()` and `write_line()` in [`src/eventlog.c`](src/eventlog.c), under `#ifdef __QNX__` | read start, state-change and block events with `slog2info` |
+| Cycle counter: `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` | `latency_now()` and `latency_ns()` in [`src/latency.c`](src/latency.c) | produced the latency numbers above |
+
+Everything else is portable POSIX C, so the same code also runs on Linux.
+
+## Build and run on QNX 8.0
+
+Needs QNX SDP 8.0 (with `mkqnximage`), QEMU and KVM on a Linux PC. No root is
+needed: QEMU uses user networking, with ports open on `127.0.0.1` only.
 
 ```sh
 source ~/qnx800/qnxsdp-env.sh
-make qnx
+scripts/qnx_check.sh          # is everything there?
+make qnx                      # qcc -> build/qnx-x86_64/mavshield
+scripts/qnx_vm.sh start       # build the image with mkqnximage and boot it
+scripts/qnx_vm.sh deploy      # copy the gateway and the training log
+scripts/qnx_vm.sh bench       # 4 latency tests -> results/qnx/
+scripts/qnx_vm.sh eval        # attack evaluation -> results/qnx/
 ```
+
+Try it by hand: open a shell with `scripts/qnx_vm.sh ssh`, then
+
+```sh
+cd /data/home/root/mavshield
+./mavshield -b normal_flight.csv -q quarantine.csv
+```
+
+and start the simulators on the PC as in the Linux demo (the same
+`127.0.0.1` ports lead into the VM). `scripts/qnx_vm.sh stop` ends the VM.
+
+The test VM uses the default QNX user passwords. Never put it on a real network.
 
 ## Research that inspired this
 
@@ -209,7 +243,11 @@ latency measured. We did not reproduce these papers or compare against them.
   any packet, including an emergency command.
 - The baseline learned from simulated flights. Train it again with your own
   ground station before use.
-- Tested with our simulators only: no ArduPilot SITL and no real drone.
+- Tested with our simulators only: no ArduPilot SITL, no real drone, and QNX
+  only in a virtual machine.
+- The unit tests run on Linux. On QNX we ran the benchmark, the attack
+  evaluation and a signed flight.
+- The gateway is one process with default scheduling.
 - UDP only, IPv4 only, one drone.
 
 Design choices are listed in [NOTES.md](NOTES.md).

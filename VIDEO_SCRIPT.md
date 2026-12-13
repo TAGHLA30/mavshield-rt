@@ -6,8 +6,9 @@ Speak slowly. Short sentences. Record the screen with 3 terminals:
 Before you record:
 
 ```sh
-cd ~/mavshield && make
-rm -f logs/quarantine.csv logs/capture.txt
+cd ~/mavshield && . ~/qnx800/qnxsdp-env.sh
+scripts/qnx_vm.sh start && scripts/qnx_vm.sh deploy
+rm -f logs/capture.txt
 ```
 
 | Time | On screen | What you say |
@@ -19,16 +20,18 @@ rm -f logs/quarantine.csv logs/capture.txt
 | 1:10–1:30 | In mission: `attacker.py disarm` | "Now a forced disarm in the air. Without a guard, the drone falls. Here it is blocked." |
 | 1:30–1:50 | `attacker.py replay --capture logs/capture.txt`, then `attacker.py gps` | "A replayed command is blocked. A sudden GPS jump raises an alert." |
 | 1:50–2:10 | `attacker.py flood`, show the mission still running | "Thousands of messages per second. The rate guard stops them. The pilot can still land." |
-| 2:25–2:40 | `results/latency_flood.svg` and the results table | "In our test on Linux, 99 percent of messages take less than 6 microseconds under flood." |
+| 2:10–2:25 | In a QNX shell: `slog2info \| grep mavshield` | "On QNX, every security event goes to the system logger." |
+| 2:25–2:40 | `results/qnx/latency_flood.svg` and the results table | "On QNX in a virtual machine, 99 percent of messages take less than 30 microseconds inside the gateway, under flood." |
 | 2:40–2:45 | GitHub link | "MAVShield-RT. Thank you." |
 
 Attack commands (terminal 3 or 4, add `--qlog logs/quarantine.csv`):
 
 ```sh
-./build/linux/mavshield -b logs/normal_flight.csv -q logs/quarantine.csv
+scripts/qnx_vm.sh ssh      # terminal 1, then inside QNX:
+#   cd /data/home/root/mavshield && ./mavshield -b normal_flight.csv -q q.csv
 .venv/bin/python sim/drone_sim.py
 .venv/bin/python sim/gcs_sim.py --alt 40 --mission-time 40 --capture logs/capture.txt
-.venv/bin/python sim/attacker.py land --qlog logs/quarantine.csv
+.venv/bin/python sim/attacker.py land
 ```
 
 Timing tips:
@@ -38,6 +41,5 @@ Timing tips:
   `UNKNOWN_SOURCE` (still blocked).
 - Practice two times before you record.
 
-**Not ready yet:** this script shows Linux. The hackathon needs QNX, so record
-again after the QNX port and add a QNX scene at 2:10. Never show Linux and say
-it is QNX.
+The gateway terminal shows each `[BLOCKED]` line. For the `slog2` scene, open a
+second QNX shell and run `slog2info | grep mavshield`.

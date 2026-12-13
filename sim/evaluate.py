@@ -10,10 +10,10 @@ import os
 import re
 import time
 
-from harness import BINARY, CONTROL_PORT, GCS_PORT, ROOT, Flight, mav_frames
-from attacker import Attacker, mav, read_reasons
+from harness import (BINARY, CONTROL_PORT, GCS_PORT, REMOTE, RESULTS, ROOT, TARGET,
+                     Flight, mav_frames)
+from attacker import Attacker, mav
 
-RESULTS = os.path.join(ROOT, "results")
 BASELINE = os.path.join(ROOT, "logs", "normal_flight.csv")
 LEGIT_COMMANDS = 5  # mode, arm, takeoff, mission start, land
 
@@ -69,10 +69,10 @@ def launch(name, attacker, flight):
         "Arm from unknown source":
             lambda: a.send(a.command(mav.MAV_CMD_COMPONENT_ARM_DISARM, 1)),
     }
-    before = len(read_reasons(flight.qlog))
+    before = len(flight.reasons())
     actions[name]()
     time.sleep(0.4)
-    return ATTACKS[name][1] in read_reasons(flight.qlog)[before:]
+    return ATTACKS[name][1] in flight.reasons()[before:]
 
 
 def attacked_flight(number, hits):
@@ -110,7 +110,7 @@ def clean_flight(number, alt, mission, side):
     checked = int(re.search(r"\[latency\] messages=(\d+)",
                             flight.read("gateway.txt")).group(1))
     return {"operator_ok": ok, "messages": checked,
-            "alarms": read_reasons(flight.qlog)}
+            "alarms": flight.reasons()}
 
 
 def report(flights, hits, attacked, clean):
@@ -120,8 +120,8 @@ def report(flights, hits, attacked, clean):
     alarms = sum(len(c["alarms"]) for c in clean)
     lines = [
         "# Test results", "",
-        "Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own "
-        "simulators and attack scripts. **Not measured on QNX yet.**", "",
+        "Made by `sim/evaluate.py` and `sim/latency_test.py`. Gateway on "
+        f"**{TARGET}**, with our own simulators and attack scripts.", "",
         "## Detection", "",
         "| Attack | Detector | Detected |", "|---|---|---|"]
     for name, (_, reason) in ATTACKS.items():
@@ -148,14 +148,15 @@ def report(flights, hits, attacked, clean):
     if os.path.exists(path):
         with open(path) as f:
             latency = json.load(f)
-        lines += ["", "## Latency per message inside the gateway (Linux)", "",
+        lines += ["", f"## Latency per message inside the gateway ({TARGET})", "",
                   "| Run | Messages | min µs | avg µs | p99 µs | max µs |",
                   "|---|---|---|---|---|---|"]
         for key, title in (("normal", "Normal flight"), ("flood", "Under flood")):
             s = latency[key]
             lines.append(f"| {title} | {int(s['messages']):,} | {s['min_us']} | "
                          f"{s['avg_us']} | {s['p99_us']} | {s['max_us']} |")
-        lines += ["", "![latency under flood](latency_flood.svg)"]
+        if os.path.exists(os.path.join(RESULTS, "latency_flood.svg")):
+            lines += ["", "![latency under flood](latency_flood.svg)"]
     with open(os.path.join(RESULTS, "RESULTS.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines))
@@ -166,7 +167,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--flights", type=int, default=5, help="number of attacked flights")
     args = ap.parse_args()
-    if not os.path.exists(BINARY):
+    if not REMOTE and not os.path.exists(BINARY):
         raise SystemExit("build first: make")
 
     hits = dict.fromkeys(ATTACKS, 0)

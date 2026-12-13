@@ -1,13 +1,25 @@
-"""Start a gateway and a simulated flight from a script."""
+"""Start a gateway and a simulated flight from a script.
+
+With MAVSHIELD_SSH set (scripts/qnx_vm.sh does it) the gateway runs on the
+target instead: that variable holds the ssh command that reaches it.
+"""
 import os
+import shlex
 import subprocess
 import sys
 import time
 
+from attacker import parse_reasons, read_reasons
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BINARY = os.path.join(ROOT, "build", "linux", "mavshield")
 WORK = os.path.join(ROOT, "build", "work")
-GCS_PORT, DRONE_PORT, CONTROL_PORT = 24550, 24560, 24570
+REMOTE = shlex.split(os.environ.get("MAVSHIELD_SSH", ""))
+REMOTE_DIR = os.environ.get("MAVSHIELD_DIR", "/data/home/root/mavshield")
+GCS_PORT, DRONE_PORT = (14550, 14560) if REMOTE else (24550, 24560)
+CONTROL_PORT = 24570
+RESULTS = os.path.join(ROOT, "results", "qnx") if REMOTE else os.path.join(ROOT, "results")
+TARGET = "QNX 8.0 in QEMU/KVM, user networking" if REMOTE else "Linux"
 
 
 def mav_frames(sysid):
@@ -38,19 +50,54 @@ class Flight:
         self.gateway_args = list(gateway_args)
         self.drone_args = list(drone_args)
         self.procs, self.files = [], []
+        self.fetch = {}  # remote file -> local path, copied when we stop
 
-    def _start(self, suffix, cmd):
+    def _start(self, suffix, cmd, stdin=None):
         out = open(self.path(suffix), "w")
         self.files.append(out)
-        proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=stdin)
         self.procs.append(proc)
         return proc
 
+    def _start_remote_gateway(self):
+        """Over ssh; a line on stdin stops the gateway with SIGINT."""
+        args = ["-g", str(GCS_PORT), "-d", str(DRONE_PORT), "-q", "q.csv"]
+        given = iter(self.gateway_args)
+        for option in given:
+            value = next(given)
+            if option == "-b":
+                value = "normal_flight.csv"  # copied by "qnx_vm.sh deploy"
+            elif option == "-l":
+                self.fetch["latency.csv"], value = value, "latency.csv"
+            args += [option, value]
+        script = (f"cd {shlex.quote(REMOTE_DIR)} && rm -f q.csv latency.csv && "
+                  f"{{ ./mavshield {shlex.join(args)} & p=$!; read x; "
+                  "kill -INT $p; wait $p; }")
+        self.gateway = self._start("gateway.txt", [*REMOTE, script], subprocess.PIPE)
+        end = time.monotonic() + 15
+        while "listening" not in self.read("gateway.txt"):
+            if self.gateway.poll() is not None or time.monotonic() > end:
+                raise RuntimeError(f"remote gateway: {self.read('gateway.txt')}")
+            time.sleep(0.1)
+
+    def _remote_file(self, name):
+        return subprocess.run([*REMOTE, f"cat {REMOTE_DIR}/{name}"], check=True,
+                              capture_output=True, text=True, timeout=30).stdout
+
+    def reasons(self):
+        """Reasons the gateway has written to its quarantine log so far."""
+        if not REMOTE:
+            return read_reasons(self.qlog)
+        return parse_reasons(self._remote_file("q.csv").splitlines())
+
     def __enter__(self):
-        self.gateway = self._start("gateway.txt", [
-            BINARY, "-g", str(GCS_PORT), "-d", str(DRONE_PORT), "-q", self.qlog,
-            *self.gateway_args])
-        time.sleep(0.2)
+        if REMOTE:
+            self._start_remote_gateway()
+        else:
+            self.gateway = self._start("gateway.txt", [
+                BINARY, "-g", str(GCS_PORT), "-d", str(DRONE_PORT), "-q", self.qlog,
+                *self.gateway_args])
+            time.sleep(0.2)
         self.drone = self._start("drone.txt", [
             sys.executable, "-u", script("drone_sim.py"),
             "--url", f"udpout:127.0.0.1:{DRONE_PORT}",
@@ -62,10 +109,17 @@ class Flight:
         # ground station and drone first, gateway last
         for proc in reversed(self.procs):
             if proc.poll() is None:
-                proc.terminate()
-            proc.wait(timeout=10)
+                if REMOTE and proc is self.gateway:
+                    proc.stdin.write(b"\n")
+                    proc.stdin.close()
+                else:
+                    proc.terminate()
+            proc.wait(timeout=20)
         for f in self.files:
             f.close()
+        for name, local in self.fetch.items():
+            with open(local, "w") as f:
+                f.write(self._remote_file(name))
 
     def start_gcs(self, alt=20.0, mission_time=20.0):
         self.gcs = self._start("gcs.txt", [

@@ -1,6 +1,6 @@
 # Test results
 
-Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own simulators and attack scripts. **Not measured on QNX yet.**
+Made by `sim/evaluate.py` and `sim/latency_test.py` on Linux, with our own simulators and attack scripts. QNX results are in [qnx/RESULTS.md](qnx/RESULTS.md).
 
 ## Detection
 

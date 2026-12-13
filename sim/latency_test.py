@@ -8,10 +8,9 @@ import json
 import os
 import time
 
-from harness import CONTROL_PORT, GCS_PORT, ROOT, Flight
+from harness import CONTROL_PORT, GCS_PORT, RESULTS, ROOT, Flight
 from attacker import Attacker
 
-RESULTS = os.path.join(ROOT, "results")
 BASELINE = os.path.join(ROOT, "logs", "normal_flight.csv")
 
 
