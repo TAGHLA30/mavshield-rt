@@ -39,24 +39,32 @@ class GatewayCase(unittest.TestCase):
     extra_args = []
 
     def setUp(self):
-        gcs_port, drone_port = free_port(), free_port()
         folder = tempfile.TemporaryDirectory(dir=os.path.join(ROOT, "build", "tmp"))
         self.addCleanup(folder.cleanup)
         self.log_path = os.path.join(folder.name, "quarantine.csv")
         self.events_path = os.path.join(folder.name, "events.log")
-        self.gcs_addr = ("127.0.0.1", gcs_port)
-        self.drone_addr = ("127.0.0.1", drone_port)
-        self.proc = subprocess.Popen(
-            [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path,
-             "-s", self.events_path, *self.extra_args],
-            stdout=subprocess.PIPE, text=True)
+        self.start_gateway()
         self.addCleanup(self.stop)
-        while "listening" not in (line := self.proc.stdout.readline()):
-            self.assertTrue(line, "gateway stopped during startup")
         self.gcs, self.drone = udp_socket(), udp_socket()
         self.addCleanup(self.gcs.close)
         self.addCleanup(self.drone.close)
         self.handshake()
+
+    def start_gateway(self, attempts=3):
+        # A "free" port can be taken again before the gateway binds it: retry.
+        for _ in range(attempts):
+            gcs_port, drone_port = free_port(), free_port()
+            self.gcs_addr = ("127.0.0.1", gcs_port)
+            self.drone_addr = ("127.0.0.1", drone_port)
+            self.proc = subprocess.Popen(
+                [BINARY, "-g", str(gcs_port), "-d", str(drone_port), "-q", self.log_path,
+                 "-s", self.events_path, *self.extra_args],
+                stdout=subprocess.PIPE, text=True)
+            while line := self.proc.stdout.readline():
+                if "listening" in line:
+                    return
+            self.proc.communicate()
+        self.fail("gateway stopped during startup")
 
     def handshake(self):
         """Each side says hello so the proxy learns its address."""

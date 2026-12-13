@@ -11,6 +11,8 @@ QNX_ARCH := x86_64
 QNX_VARIANT := gcc_nto$(QNX_ARCH)
 
 LDLIBS   := -lm
+# QNX: sockets and the system logger are separate libraries.
+QNX_LIBS := -lsocket -lslog2
 # Temporary files stay inside the project.
 export TMPDIR := $(CURDIR)/build/tmp
 
@@ -31,8 +33,8 @@ $(LINUX_BIN): $(SRC) $(HDR)
 qnx: $(QNX_BIN)
 
 $(QNX_BIN): $(SRC) $(HDR)
-	@mkdir -p $(@D)
-	$(QCC) -V$(QNX_VARIANT) $(CFLAGS) -o $@ $(SRC) -lsocket $(LDLIBS)
+	@mkdir -p $(@D) $(TMPDIR)
+	$(QCC) -V$(QNX_VARIANT) $(CFLAGS) -o $@ $(SRC) $(QNX_LIBS) $(LDLIBS)
 
 test: linux
 	@mkdir -p $(TMPDIR)

@@ -11,8 +11,10 @@ out on the other side. Attack traffic comes from a separate process.
   attack_normal  the flood and the critical messages together
 
 Writes results/benchmark.csv, benchmark_samples.csv and BENCHMARK.md.
-With --host the gateway runs elsewhere (QNX in QEMU): start it yourself for
-each test with --only, and read the packet counts from its output.
+For a gateway on another machine (QNX in QEMU) give --host, and --remote with the
+command that reaches it, for example "ssh -i key root@IP". The script then
+starts and stops the gateway there for each test (see scripts/qnx_vm.sh).
+Without --remote you start the gateway yourself, and packet counts stay empty.
 """
 import argparse
 import csv
@@ -21,6 +23,7 @@ import multiprocessing
 import os
 import re
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -133,9 +136,28 @@ def gateway_counts(output):
             "blocked": int(blocked.group(1)), "bad_or_dropped": bad + dropped}
 
 
+def start_remote(name, args, out):
+    """Run the gateway on the target; a line on stdin stops it with SIGINT."""
+    script = (f"cd {shlex.quote(args.remote_dir)} && {{ ./mavshield -g {args.gcs_port} "
+              f"-d {args.drone_port} -b normal_flight.csv -q bench_{name}.csv "
+              f"-s bench_events.log & p=$!; read x; kill -INT $p; wait $p; }}")
+    gateway = subprocess.Popen([*shlex.split(args.remote), script],
+                               stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT)
+    end = time.monotonic() + 15
+    while "listening" not in open(out.name).read():
+        if gateway.poll() is not None or time.monotonic() > end:
+            gateway.kill()
+            raise SystemExit(f"remote gateway did not start, see {out.name}")
+        time.sleep(0.1)
+    return gateway
+
+
 def run_test(name, args):
     gateway, log = None, os.path.join(WORK, f"bench_{name}.txt")
-    if not args.host:
+    if args.remote:
+        out = open(log, "w")
+        gateway = start_remote(name, args, out)
+    elif not args.host:
         out = open(log, "w")
         gateway = subprocess.Popen(
             [BINARY, "-g", str(args.gcs_port), "-d", str(args.drone_port),
@@ -174,8 +196,12 @@ def run_test(name, args):
            "critical_received": len(ends.samples),
            "forwarded": "", "blocked": "", "bad_or_dropped": "", "not_read": ""}
     if gateway:
-        gateway.send_signal(signal.SIGINT)
-        gateway.wait(timeout=10)
+        if args.remote:
+            gateway.stdin.write(b"\n")
+            gateway.stdin.close()
+        else:
+            gateway.send_signal(signal.SIGINT)
+        gateway.wait(timeout=20)
         out.close()
         with open(log) as f:
             row.update(gateway_counts(f.read()))
@@ -235,11 +261,19 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seconds", type=int, default=20, help="length of each test")
     ap.add_argument("--host", help="gateway running elsewhere (for example the QNX VM)")
+    ap.add_argument("--remote", help='command that reaches the target, e.g. "ssh root@IP"')
+    ap.add_argument("--remote-dir", default="/tmp/mavshield",
+                    help="folder on the target with mavshield and normal_flight.csv")
+    ap.add_argument("--label", help="name of the gateway machine in the report")
     ap.add_argument("--gcs-port", type=int, help="default 24550, or 14550 with --host")
     ap.add_argument("--drone-port", type=int, help="default 24560, or 14560 with --host")
     ap.add_argument("--only", choices=TESTS, help="run one test")
     ap.add_argument("--out", default=RESULTS, help="folder for the result files")
     args = ap.parse_args()
+    if args.remote and not args.host:
+        ap.error("--remote needs --host (the target's address)")
+    if (args.host or args.remote) and args.out == RESULTS:
+        args.out = os.path.join(RESULTS, "remote")  # keep the Linux results
     args.gcs_port = args.gcs_port or (14550 if args.host else 24550)
     args.drone_port = args.drone_port or (14560 if args.host else 24560)
     os.makedirs(WORK, exist_ok=True)
@@ -267,7 +301,7 @@ def main():
         writer.writerows(all_samples)
     with open(os.path.join(args.out, "BENCHMARK.md"), "w") as f:
         f.write(markdown(rows, details, args.seconds,
-                         args.host or "Linux (same computer)"))
+                         args.label or args.host or "Linux (same computer)"))
 
 
 if __name__ == "__main__":

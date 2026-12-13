@@ -56,32 +56,34 @@ All measured on Linux (same computer), 13 Dec 2026. Nothing measured on QNX.
 
 ## 3. What YOU need to do
 
-### A. Install QNX SDP 8.0 (the QNX work waits for this)
+### A. Install QNX SDP 8.0 (license deployed 13 Dec; you are installing)
 
-1. Check your email: the free non-commercial license must be active.
-2. Log in at https://www.qnx.com and download **QNX Software Center** for Linux.
-3. Run the installer file in your own terminal, then start QNX Software Center
-   and log in there. Never paste your password or license key into the chat.
-4. Install **QNX Software Development Platform 8.0** into `~/qnx800`.
-5. Also install the **QEMU Quick Start Target Image** for SDP 8.0.
-6. Check in a terminal:
-   `source ~/qnx800/qnxsdp-env.sh && qcc -V`
-7. Tell Claude "SDP is installed".
+1. Wait until the download is complete (no `.part` file left in Downloads).
+2. In your own terminal:
+   `cd ~/Downloads && chmod +x qnx-setup-2.0.4-*-linux.run && ./qnx-setup-2.0.4-*-linux.run`
+3. Open QNX Software Center, log in there, and install **QNX Software
+   Development Platform 8.0** into `~/qnx800`.
+4. Check: `cd ~/mavshield && . ~/qnx800/qnxsdp-env.sh && scripts/qnx_check.sh`
+5. Tell Claude the output.
 
-The official documents target Ubuntu 22.04/24.04. You use 26.04. If the Software
-Center or the VM does not start, copy the error text to Claude (no passwords).
+Never paste a password or license key into the chat. We build our own VM image
+with `mkqnximage`, so the Quick Start Target Image is probably not needed.
+If `mkqnximage` is MISSING, search for it in Software Center and install it.
 
-### B. Then (Claude does this, you type any sudo password in your terminal)
+### B. After the check says Ready (not tested yet)
 
 1. `make qnx` and fix build errors.
-2. Make the VM inside the project: `mkdir qnxvm && cd qnxvm`,
-   `mkqnximage --type=qemu`, `mkqnximage --run`. These commands are not tested
-   yet; VM networking may need sudo once.
-3. Copy `build/qnx-x86_64/mavshield` and `logs/normal_flight.csv` to the VM.
-4. Run the flight, the attacks and `sim/benchmark.py --host VM_IP --only <test>`
-   (one gateway start per test).
-5. Write the resource manager, then message passing.
-6. Add the tested QNX features to "Why QNX?" in README.md.
+2. `scripts/qnx_vm.sh start` (builds and boots the VM in `qnxvm/`). VM networking
+   may need a one-time setup with sudo; you would type the password yourself.
+3. `scripts/qnx_vm.sh deploy`
+4. Flight and attacks: `.venv/bin/python sim/drone_sim.py --url udpout:VM_IP:14560`
+   and the other simulators with the same address.
+5. `scripts/qnx_vm.sh bench` writes results/qnx/BENCHMARK.md.
+6. Write the resource manager, then message passing.
+7. Add the tested QNX features to "Why QNX?" in README.md.
+
+The official mkqnximage page says VM users have a password equal to the user
+name. That is only for a local test VM. Never put such a VM on a real network.
 
 ### C. GitHub
 
