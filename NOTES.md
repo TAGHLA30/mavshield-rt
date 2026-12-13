@@ -4,7 +4,12 @@
   seen on the GCS side). A second real ground station would be read-only.
 - Unknown commands that are not in the rule list are allowed from the main GCS.
 - Flight modes are ArduCopter mode numbers. PX4 is not supported.
-- During takeoff the pilot can still abort with BRAKE, but not with LAND/RTL.
+- Safety policy (update 1): LAND, RTL, Smart RTL, BRAKE, pause and parachute from
+  the main ground station are never blocked. The same commands from a stranger
+  are blocked (UNKNOWN_SOURCE): a stranger is not an emergency. Change this in
+  detect_gcs_msg() if you want strangers to be able to land the drone.
+- Flight termination and forced disarm in flight stay blocked, even for the
+  operator: they make the drone fall.
 - A GPS jump raises an alert only. Telemetry is never held.
 - GPS spoofing happens over the air, so the drone simulator fakes it: the
   attacker sends "gps 500" to a local control port (14570).

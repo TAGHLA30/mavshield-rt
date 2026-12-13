@@ -2,7 +2,7 @@
 """Attack scripts against the gateway. For testing our own system only.
 
   flood      thousands of commands and heartbeats per second
-  land       LAND command (run it while the drone takes off)
+  land       LAND command from a stranger (run it while the drone takes off)
   disarm     forced disarm (run it while the drone flies)
   gps        simulated GPS spoofing: the position jumps (drone simulator only)
   replay     send a captured command again (needs gcs_sim.py --capture)
@@ -88,7 +88,7 @@ class Attacker:
 
 EXPECTED = {
     "flood": "RATE_LIMIT",
-    "land": "LAND_DURING_TAKEOFF",
+    "land": "UNKNOWN_SOURCE",
     "disarm": "FORCED_ARM_DISARM",
     "gps": "GPS_JUMP",
     "replay": "REPLAY",

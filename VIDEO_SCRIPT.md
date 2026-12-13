@@ -15,7 +15,7 @@ rm -f logs/quarantine.csv logs/capture.txt
 | 0:00–0:15 | Title, then the diagram in the README | "Hi. A drone listens to commands. But MAVLink does not check who sends them. MAVShield-RT is a guard between the pilot and the drone." |
 | 0:15–0:30 | Diagram | "It reads every message. It knows the flight state. Dangerous commands go to quarantine." |
 | 0:30–0:50 | Start gateway and drone, then `gcs_sim.py --alt 40` | "This is a normal flight. Arm, takeoff, mission. Nothing is blocked." |
-| 0:50–1:10 | While it climbs: `attacker.py land` | "Now an attacker sends LAND during takeoff. Blocked. The drone keeps climbing." |
+| 0:50–1:10 | While it climbs: `attacker.py land` | "Now an attacker sends LAND during takeoff. Blocked, because it is not the pilot. The pilot's own LAND is never blocked." |
 | 1:10–1:30 | In mission: `attacker.py disarm` | "Now a forced disarm in the air. Without a guard, the drone falls. Here it is blocked." |
 | 1:30–1:50 | `attacker.py replay --capture logs/capture.txt`, then `attacker.py gps` | "A replayed command is blocked. A GPS jump raises an alert." |
 | 1:50–2:10 | `attacker.py flood`, show the mission still running | "Thousands of messages per second. The rate guard stops them. The pilot can still land." |

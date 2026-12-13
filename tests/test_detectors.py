@@ -59,10 +59,44 @@ class DetectorTest(GatewayCase):
         self.telemetry(armed=True, landed=IN_AIR, mode=AUTO)
         self.assertBlocked(self.disarm(force=21196), "FORCED_ARM_DISARM")
 
-    def test_land_during_takeoff(self):
+    def emergencies(self):
+        """The same five ways to say "bring the drone to safety"."""
+        set_mode = self.gcs_mav.set_mode_encode(1, 1, LAND).pack(self.gcs_mav)
+        return [self.command(mavlink.MAV_CMD_NAV_LAND),
+                self.command(mavlink.MAV_CMD_NAV_RETURN_TO_LAUNCH),
+                self.set_mode(LAND), self.set_mode(17),  # 17 = BRAKE
+                set_mode]
+
+    def test_operator_emergency_is_never_blocked_during_takeoff(self):
         self.telemetry(armed=True, landed=TAKEOFF)
-        self.assertBlocked(self.command(mavlink.MAV_CMD_NAV_LAND), "LAND_DURING_TAKEOFF")
-        self.assertBlocked(self.set_mode(LAND), "LAND_DURING_TAKEOFF")
+        for frame in self.emergencies():
+            self.assertForwarded(frame)
+        self.assertIn("EMERGENCY_DURING_TAKEOFF", self.log_since_start())
+
+    def test_operator_emergency_without_telemetry(self):
+        time.sleep(3.3)
+        for frame in self.emergencies():
+            self.assertForwarded(frame)
+
+    def test_operator_emergency_passes_rate_limit_and_replay(self):
+        self.telemetry(armed=True, landed=IN_AIR, mode=AUTO)
+        frame = self.command(mavlink.MAV_CMD_NAV_LAND)
+        for _ in range(40):  # far above the command rate limit, same bytes
+            self.assertForwarded(frame)
+
+    def test_stranger_emergency_is_blocked(self):
+        self.telemetry(armed=True, landed=TAKEOFF)
+        with udp_socket() as stranger:
+            self.assertBlocked(self.command(mavlink.MAV_CMD_NAV_LAND),
+                               "UNKNOWN_SOURCE", sock=stranger)
+
+    def test_manual_mode_during_takeoff(self):
+        self.telemetry(armed=True, landed=TAKEOFF)
+        self.assertBlocked(self.set_mode(STABILIZE), "UNSAFE_MODE_CHANGE")
+
+    def test_forced_disarm_on_the_ground_is_allowed(self):
+        self.telemetry(armed=True, landed=ON_GROUND)
+        self.assertForwarded(self.disarm(force=21196))
 
     def test_land_is_fine_in_mission(self):
         self.telemetry(armed=True, landed=IN_AIR, mode=AUTO)

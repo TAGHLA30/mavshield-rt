@@ -39,16 +39,34 @@ flowchart LR
 |---|---|---|---|
 | Parser | broken frames, bad CRC, unknown messages | drop | `handle_datagram()` in `src/proxy.c` |
 | Rate guard | floods (token buckets per source and per message ID) | block | `rate_allow()` in `src/rate.c` |
-| Flight-state rules | disarm in flight, land during takeoff, manual mode in flight, takeoff in flight, parameter change in flight, flight termination, forced arm/disarm | block | `check_state_rules()` in `src/detect.c` |
+| Flight-state rules | disarm in flight, manual mode in flight, takeoff in flight, parameter change in flight, flight termination, forced arm/disarm | block | `check_state_rules()` in `src/detect.c` |
 | Replay check | an exact copy of a command, within 30 s | block | `is_replay()` in `src/detect.c` |
 | Source check | commands from anyone but the main ground station | block | `detect_gcs_msg()` in `src/detect.c` |
 | Spoofed ID | a message from the ground side that claims to be the drone | block | `detect_gcs_msg()` in `src/detect.c` |
 | GPS jump | position moves faster than 40 m/s | alert | `gps_check()` in `src/gps.c` |
 | Learned baseline | unusual order of message IDs | alert | `src/baseline.c` |
 
+## Safety policy
+
+A safety gateway must never stop the pilot from saving the drone.
+
+| Command | From the main ground station | From anyone else |
+|---|---|---|
+| LAND, RTL, Smart RTL, BRAKE, pause, parachute | **always forwarded**, no rate limit, no replay check (alert if sent during takeoff) | blocked |
+| Disarm | blocked in flight and when the state is unknown | blocked |
+| Forced arm; forced disarm in flight | blocked | blocked |
+| Flight termination | blocked | blocked |
+| Manual or acrobatic mode in flight; unexpected mode change during takeoff | blocked | blocked |
+| Takeoff while already flying | blocked | blocked |
+| Parameter change, mission clear, reboot, shell, signing setup, GPS input while flying | blocked | blocked |
+| Other commands | forwarded (rate limited) | blocked |
+| Telemetry, heartbeats, requests | forwarded (rate limited) | forwarded (rate limited) |
+
+Every write command (not only the rows above) from an unknown source is blocked.
+
 The flight state (DISARMED, ARMED, TAKEOFF, MISSION, LANDING) comes only from
 the drone's own telemetry (`src/flight.c`). With no recent telemetry, dangerous
-commands are blocked.
+commands are blocked, but emergency commands still pass.
 
 The learned baseline is a small message-ID transition table. It is easy to
 explain and runs in plain C. It only raises alerts, because a learned model can

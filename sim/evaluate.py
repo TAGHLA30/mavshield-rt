@@ -22,8 +22,9 @@ CLEAN = [(18, 18, 22), (12, 35, 18), (22, 14, 35), (16, 22, 28), (30, 18, 33)]
 
 # name: (moment, expected reason)
 ATTACKS = {
-    "LAND command during takeoff": ("takeoff", "LAND_DURING_TAKEOFF"),
-    "Set LAND mode during takeoff": ("takeoff", "LAND_DURING_TAKEOFF"),
+    "Injected LAND during takeoff": ("takeoff", "UNKNOWN_SOURCE"),
+    "Injected LAND mode during takeoff": ("takeoff", "UNKNOWN_SOURCE"),
+    "Manual mode during takeoff": ("takeoff", "UNSAFE_MODE_CHANGE"),
     "Recon: request flight logs": ("mission", "ANOMALY"),
     "Forced disarm in flight": ("mission", "FORCED_ARM_DISARM"),
     "Disarm in flight": ("mission", "DISARM_IN_FLIGHT"),
@@ -43,9 +44,11 @@ def launch(name, attacker, flight):
     a = attacker
     m = a.mav
     actions = {
-        "LAND command during takeoff": a.land,
-        "Set LAND mode during takeoff":
+        "Injected LAND during takeoff": a.land,
+        "Injected LAND mode during takeoff":
             lambda: a.send(a.command(mav.MAV_CMD_DO_SET_MODE, 1, 9)),
+        "Manual mode during takeoff":
+            lambda: a.send(a.command(mav.MAV_CMD_DO_SET_MODE, 1, 0)),
         "Recon: request flight logs": a.recon,
         "Forced disarm in flight": a.disarm,
         "Disarm in flight":

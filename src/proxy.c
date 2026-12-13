@@ -145,7 +145,8 @@ static void inspect(link_t *in, link_t *out, side_t side,
             quarantine_add(&quarantine, R_ANOMALY, msg, name, now);
         if (reason != R_ALLOW) {
             quarantine_add(&quarantine, reason, msg, name, now);
-            return;
+            if (!reason_is_alert(reason))
+                return;
         }
     }
     forward(in, out, side, msg, verbose);

@@ -23,7 +23,7 @@ MAVShield-RT sits between the ground station and the drone.
 - It drops broken messages.
 - It stops floods.
 - It knows the flight state, and blocks commands that are dangerous right now.
-  Example: LAND during takeoff.
+  Example: disarm in flight. The pilot's LAND and RTL are never blocked.
 - It blocks replayed commands and commands from unknown senders.
 - It reports GPS jumps and unusual message patterns.
 - Blocked commands go to quarantine. They never reach the drone.

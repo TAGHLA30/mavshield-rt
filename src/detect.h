@@ -20,15 +20,15 @@ typedef enum {
     R_FORCED_ARM_DISARM,
     R_DISARM_IN_FLIGHT,
     R_FLIGHT_TERMINATION,
-    R_LAND_DURING_TAKEOFF,
     R_UNSAFE_MODE_CHANGE,
     R_TAKEOFF_IN_FLIGHT,
     R_CONFIG_IN_FLIGHT,
     R_REPLAY,
     R_UNKNOWN_SOURCE,
-    /* alerts: reported, but the message is not held */
+    /* alerts: reported, but the message is not held. Keep them last. */
     R_GPS_JUMP,
     R_ANOMALY,
+    R_EMERGENCY_DURING_TAKEOFF,
     R_COUNT
 } reason_t;
 
@@ -60,5 +60,7 @@ reason_t detect_gcs_msg(detector_t *d, const mavlink_message_t *msg,
 /* The learned detector. Returns R_ANOMALY (an alert) or R_ALLOW. */
 reason_t detect_anomaly(detector_t *d, const mavlink_message_t *msg);
 const char *reason_name(reason_t r);
+/* Alerts are reported but the message still goes on. */
+int reason_is_alert(reason_t r);
 
 #endif

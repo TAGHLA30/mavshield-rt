@@ -21,7 +21,7 @@ typedef struct {
 
 typedef struct {
     held_t held[QUARANTINE_SLOTS];  /* ring: newest overwrite oldest */
-    uint64_t total;
+    uint64_t blocked;
     uint64_t count[R_COUNT];
     FILE *log;
     int64_t window_ms[R_COUNT];

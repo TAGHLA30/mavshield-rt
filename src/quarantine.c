@@ -31,11 +31,13 @@ static int command_of(const mavlink_message_t *msg)
 void quarantine_add(quarantine_t *q, reason_t reason, const mavlink_message_t *msg,
                     const char *source, int64_t now_ms)
 {
-    held_t *h = &q->held[q->total % QUARANTINE_SLOTS];
-    h->ms = now_ms;
-    h->reason = reason;
-    h->msg = *msg;
-    q->total++;
+    if (!reason_is_alert(reason)) {
+        held_t *h = &q->held[q->blocked % QUARANTINE_SLOTS];
+        h->ms = now_ms;
+        h->reason = reason;
+        h->msg = *msg;
+        q->blocked++;
+    }
     q->count[reason]++;
 
     if (now_ms - q->window_ms[reason] >= 1000) {
@@ -46,7 +48,7 @@ void quarantine_add(quarantine_t *q, reason_t reason, const mavlink_message_t *m
         return;
 
     printf("[%s] %s msg=%u command=%d sys=%u from %s\n",
-           reason >= R_GPS_JUMP ? "ALERT" : "BLOCKED", reason_name(reason),
+           reason_is_alert(reason) ? "ALERT" : "BLOCKED", reason_name(reason),
            (unsigned)msg->msgid, command_of(msg), (unsigned)msg->sysid, source);
 
     if (!q->log)
@@ -63,7 +65,12 @@ void quarantine_add(quarantine_t *q, reason_t reason, const mavlink_message_t *m
 
 void quarantine_close(quarantine_t *q)
 {
-    printf("[quarantine] total=%llu\n", (unsigned long long)q->total);
+    unsigned long long alerts = 0;
+    for (int r = 1; r < R_COUNT; r++)
+        if (reason_is_alert((reason_t)r))
+            alerts += q->count[r];
+    printf("[quarantine] blocked=%llu alerts=%llu\n",
+           (unsigned long long)q->blocked, alerts);
     for (int r = 1; r < R_COUNT; r++)
         if (q->count[r])
             printf("[quarantine] %s=%llu\n", reason_name((reason_t)r),
