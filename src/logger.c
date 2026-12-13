@@ -80,6 +80,12 @@ uint64_t logger_stop(void)
     stopping = 1;
     pthread_cond_signal(&ready);
     pthread_mutex_unlock(&lock);
+    /* Waiting for a thread does not lend it our priority: give it ours, so a
+     * busy system cannot delay the last lines and the shutdown. */
+    int policy;
+    struct sched_param mine;
+    if (pthread_getschedparam(pthread_self(), &policy, &mine) == 0)
+        pthread_setschedparam(thread, policy, &mine);   /* no-op if not allowed */
     pthread_join(thread, NULL);
     running = 0;
     return dropped;

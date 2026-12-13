@@ -9,8 +9,10 @@
 
 /* Safety thread: above normal programs (10), just below the network stack (21). */
 #define PRIO_SAFETY 20
-#define PRIO_STATUS 9
-#define PRIO_LOGGER 8
+/* Not below 10: under strict priorities a thread lower than the busy programs
+ * would never run, and security events would never be written. */
+#define PRIO_STATUS 10
+#define PRIO_LOGGER 10
 
 /* Name the calling thread and set its priority. */
 void rt_set_self(const char *name, int priority);
