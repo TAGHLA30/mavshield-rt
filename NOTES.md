@@ -22,7 +22,7 @@ blocked), bad-signature cases and old timestamps. They were not run on QNX.
 ### Not done
 
 - Detectors in a separate process with MsgSend/MsgReceive, and a supervisor.
-- Real-time priority / SCHED_SPORADIC, secpol policy.
+- SCHED_SPORADIC, secpol policy.
 - Measurements on real hardware. ArduPilot SITL or a real drone.
 - GitHub repository, video, Devpost form.
 
@@ -76,6 +76,33 @@ The gateway printed: `/dev/mavshield created with secpol_resmgr_attach (policy
 permissions: no)`. No security policy is loaded on this VM, so the call behaves
 like resmgr_attach(). Writing is refused by our own open handler, because file
 modes do not stop root.
+
+### Thread priorities on QNX (13 Dec 2026)
+
+Final values: safety 20, status 10, logger 10 (network stack io-sock: 21; normal
+programs: 10). `pidin` of the first version (logger 8, status 9):
+
+```
+     pid tid prio name               thread name         
+ 1228822   1  20r mavshield          safety              
+ 1228822   2   9r mavshield          status              
+ 1228822   3   8r mavshield          logger
+```
+
+`pidin` of the final version, under load: safety `20r`, status `10r`, logger `10r`.
+
+**Bug found on QNX:** with the logger at priority 8 and 4 busy loops at 10, the
+logger was `READY` but never ran: nothing reached slog2 and the gateway hung on
+exit. Fixed (logger 10, lifted to the safety priority on shutdown) and checked
+with the same test.
+
+**Measurements** (median of 3 runs, QEMU VM, not hardware; full table in
+results/COMPARISON.md):
+
+- Idle VM: priorities made **no improvement** (attack_normal p99 790 us with,
+  677 us without).
+- VM with 4 busy loops: p99 430 us (normal) and 338 us (attack_normal) with
+  priorities; 4.9 s and 8.9 s without, and real messages were lost.
 
 ## 3. NEEDS USER
 
