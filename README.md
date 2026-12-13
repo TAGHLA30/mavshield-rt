@@ -106,12 +106,15 @@ Full tables: [detection](results/qnx/RESULTS.md) and
 [latency benchmark](results/qnx/BENCHMARK.md).
 
 - 75 of 75 scripted attacks detected (15 attack types, 5 flights each).
-- 0 false alarms in 5 clean flights (442 ground station messages).
+- 0 false alarms in 5 clean flights (449 ground station messages).
+- The same evaluation with the detector in a separate process (`-m`): 75/75,
+  0 false alarms ([table](results/qnx_isolated/RESULTS.md)).
 - The drone executed 0 attack commands, and all 5 attacked flights still finished.
-- Flood of 10,000 messages/s: 0 of 1400 real HEARTBEAT and position messages
-  lost; end-to-end p99 0.66 ms, worst 1.1 ms.
+- Flood of 10,000 messages/s: no real HEARTBEAT or position message lost;
+  end-to-end p99 0.79 ms (median of 3 runs), worst 1.6 ms. With `-m`: p99
+  0.99 ms, worst 2.3 ms.
 - Inside the gateway, under a flood of 100,000 messages: 99% within 30 µs, worst
-  0.70 ms.
+  0.25 ms. With `-m`: 53 µs and 0.26 ms.
 
 ![Latency under flood on QNX](results/qnx/latency_flood.svg)
 
@@ -153,7 +156,8 @@ Attacks: `flood`, `land` (during takeoff), `disarm` (in flight), `gps`,
 `replay` (add `--capture logs/capture.txt`), `recon`.
 
 Gateway options: `-g` GCS port, `-d` drone port, `-b` training log,
-`-k` signing key, `-q` quarantine CSV, `-l` latency histogram CSV, `-s` security
+`-k` signing key, `-S` status file, `-P` QNX
+safety priority (0 = none), `-m` QNX separate detector process, `-q` quarantine CSV, `-l` latency histogram CSV, `-s` security
 log, `-v` print every message.
 
 Measure again:
@@ -172,14 +176,86 @@ must keep working when one part of it fails. QNX 8.0 is a microkernel real-time
 OS with priority-based scheduling, message passing between isolated processes,
 resource managers and a system logger. That matches this job.
 
-**QNX-specific APIs that MAVShield-RT uses today** (built and run on QNX 8.0):
+**QNX features that MAVShield-RT uses.** Each one was built and run on QNX 8.0.
 
 | Feature | Where | How we checked it |
 |---|---|---|
-| System logger **slog2**: `slog2_register()`, `slog2c()` | `eventlog_open()` and `write_line()` in [`src/eventlog.c`](src/eventlog.c), under `#ifdef __QNX__` | read start, state-change and block events with `slog2info` |
-| Cycle counter: `ClockCycles()`, `SYSPAGE_ENTRY(qtime)->cycles_per_sec` | `latency_now()` and `latency_ns()` in [`src/latency.c`](src/latency.c) | produced the latency numbers above |
+| **Resource manager** `/dev/mavshield`: `secpol_resmgr_attach()` (falls back to `resmgr_attach()`), `iofunc_func_init()`, `dispatch_block()` | `status_resmgr_start()`, `io_read()`, `io_open()` in [`src/resmgr_qnx.c`](src/resmgr_qnx.c) | `cat /dev/mavshield` during an attack; a write is refused |
+| **Message passing** between forwarder and detector: `name_attach()`, `MsgReceive()`, `MsgReply()`, `name_open()`, `MsgSend()`, `TimerTimeout()` | `detector_main()` and `ipc_call()` in [`src/ipc_qnx.c`](src/ipc_qnx.c) (option `-m`) | attack evaluation with `-m` |
+| **Supervisor and watchdog**: `posix_spawn()`, `waitpid()` | `supervise()` and `watch()` in [`src/ipc_qnx.c`](src/ipc_qnx.c) | crashed (`SIGSEGV`) and froze (`SIGSTOP`) the detector during a flight |
+| **Real-time priorities**: `pthread_setschedparam()`, `pthread_setname_np()` | `rt_set_self()` in [`src/rt.c`](src/rt.c), values in [`src/rt.h`](src/rt.h) | `pidin`; benchmark with and without (`-P 0`) |
+| **slog2** system logger: `slog2_register()`, `slog2c()` | `eventlog_open()`, `write_line()` in [`src/eventlog.c`](src/eventlog.c) | `slog2info` |
+| **ClockCycles()** timer | `latency_now()`, `latency_ns()` in [`src/latency.c`](src/latency.c) | the latency numbers above |
 
-Everything else is portable POSIX C, so the same code also runs on Linux.
+No security policy file is loaded on our test VM, so `secpol_resmgr_attach()`
+behaves like `resmgr_attach()` there. Everything else is portable POSIX C.
+
+### Status page
+
+```
+# cat /dev/mavshield
+uptime_s 11
+flight_state MISSION
+detector_pid 19095574
+detector_restarts 0
+gcs_received 3036
+gcs_forwarded 178
+gcs_bad 0
+gcs_dropped 0
+drone_received 218
+drone_forwarded 199
+drone_bad 0
+drone_dropped 19
+blocked 2858
+alerts 2
+block RATE_LIMIT 2838
+block FORCED_ARM_DISARM 1
+block DISARM_IN_FLIGHT 19
+alert GPS_JUMP 1
+alert ANOMALY 1
+```
+
+### Threads and priorities
+
+| Thread | Priority | Job |
+|---|---|---|
+| safety | 20 | sockets, parsing, detectors |
+| supervisor (`-m` only) | 21 | restarts and watches the detector |
+| status | 10 | serves `/dev/mavshield` |
+| logger | 10 | screen, CSV file, slog2 |
+
+The network stack (`io-sock`) runs at 21 and normal programs at 10. The safety
+thread never writes logs itself: it puts a record in a queue and goes on.
+
+Median of 3 runs, QEMU VM (not hardware), p99 end-to-end latency:
+
+| Load inside the VM | Test | Priorities on | All equal (`-P 0`) |
+|---|---|---|---|
+| idle | attack + normal | 790 µs | 677 µs |
+| 4 busy loops | normal | 430 µs | 4.9 s, messages lost |
+| 4 busy loops | attack + normal | 338 µs | 8.9 s, messages lost |
+
+On an idle system priorities gave **no improvement**. They matter when other
+programs want the CPU. Full table, with the Linux numbers:
+[results/COMPARISON.md](results/COMPARISON.md).
+
+We found one bug this way: with the logger below priority 10, busy programs kept
+it from ever running, so events were not written. It now runs at 10.
+
+### Separate detector process (`-m`)
+
+```mermaid
+flowchart LR
+    F[forwarder process<br>sockets, parser, signing] -- MsgSend --> D[detector process<br>all safety rules]
+    D -- MsgReply verdict --> F
+    S[supervisor thread] -- restarts, kills if frozen --> D
+```
+
+If the detector crashes or does not answer within 100 ms, it is killed if needed
+and started again. Meanwhile the gateway **fails closed**: commands are blocked
+(`DETECTOR_DOWN`), but your own LAND and RTL still pass, and telemetry still
+reaches you. A new detector learns the flight state from the next heartbeat (up
+to 1 s) and has forgotten recent commands, so the replay check starts again.
 
 ## Build and run on QNX 8.0
 
@@ -200,8 +276,10 @@ Try it by hand: open a shell with `scripts/qnx_vm.sh ssh`, then
 
 ```sh
 cd /data/home/root/mavshield
-./mavshield -b normal_flight.csv -q quarantine.csv
+./mavshield -b normal_flight.csv -q quarantine.csv        # add -m for two processes
 ```
+
+In a second shell: `cat /dev/mavshield` and `slog2info | grep mavshield`.
 
 and start the simulators on the PC as in the Linux demo (the same
 `127.0.0.1` ports lead into the VM). `scripts/qnx_vm.sh stop` ends the VM.
@@ -247,7 +325,9 @@ latency measured. We did not reproduce these papers or compare against them.
   only in a virtual machine.
 - The unit tests run on Linux. On QNX we ran the benchmark, the attack
   evaluation and a signed flight.
-- The gateway is one process with default scheduling.
+- Without `-m` the detectors run in the same process as the parser. With `-m`,
+  a crash in the parser (forwarder) still stops the gateway: only the detector is
+  restarted.
 - UDP only, IPv4 only, one drone.
 
 Design choices are listed in [NOTES.md](NOTES.md).

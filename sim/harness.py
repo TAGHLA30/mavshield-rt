@@ -18,8 +18,12 @@ REMOTE = shlex.split(os.environ.get("MAVSHIELD_SSH", ""))
 REMOTE_DIR = os.environ.get("MAVSHIELD_DIR", "/data/home/root/mavshield")
 GCS_PORT, DRONE_PORT = (14550, 14560) if REMOTE else (24550, 24560)
 CONTROL_PORT = 24570
-RESULTS = os.path.join(ROOT, "results", "qnx") if REMOTE else os.path.join(ROOT, "results")
+EXTRA_ARGS = os.environ.get("MAVSHIELD_EXTRA", "")  # more gateway options on QNX
+RESULTS = os.environ.get("MAVSHIELD_RESULTS") or (
+    os.path.join(ROOT, "results", "qnx") if REMOTE else os.path.join(ROOT, "results"))
 TARGET = "QNX 8.0 in QEMU/KVM, user networking" if REMOTE else "Linux"
+if EXTRA_ARGS:
+    TARGET += f", options {EXTRA_ARGS}"
 
 
 def mav_frames(sysid):
@@ -70,7 +74,7 @@ class Flight:
             elif option == "-l":
                 self.fetch["latency.csv"], value = value, "latency.csv"
             args += [option, value]
-        args += shlex.split(os.environ.get("MAVSHIELD_EXTRA", ""))  # e.g. "-m"
+        args += shlex.split(EXTRA_ARGS)
         script = (f"cd {shlex.quote(REMOTE_DIR)} && rm -f q.csv latency.csv && "
                   f"{{ ./mavshield {shlex.join(args)} & p=$!; read x; "
                   "kill -INT $p; wait $p; }")

@@ -36,8 +36,12 @@ MAVShield-RT sits between the ground station and the drone.
 - A small learned detector: a table of which message usually follows which.
 - Latency measured for every message, and a benchmark with 4 load tests.
 - Built with `qcc` and run on QNX 8.0 in QEMU, without root (user networking).
-- On QNX, security events go to the system logger, slog2, and latency is
-  measured with `ClockCycles()`.
+- A QNX resource manager: `cat /dev/mavshield` shows counters, alerts and flight
+  state.
+- The detectors can run in their own process (QNX message passing). A supervisor
+  restarts it if it crashes or freezes; meanwhile commands are blocked, but the
+  pilot's LAND and RTL still pass.
+- Real-time thread priorities, the slog2 system logger and `ClockCycles()`.
 
 ## Challenges
 
@@ -54,7 +58,9 @@ On QNX 8.0 in a QEMU virtual machine:
 - 75 of 75 scripted attacks detected, 0 false alarms in 5 clean flights.
 - The drone executed 0 attack commands, and all attacked flights still finished.
 - Flood of 10,000 messages/s: no real HEARTBEAT or position message lost,
-  end-to-end p99 0.66 ms, worst 1.1 ms.
+  end-to-end p99 0.79 ms.
+- With the CPU kept busy by other programs: p99 0.34 ms with QNX priorities,
+  about 9 seconds without them.
 
 These use our own simulators and attack scripts. They are virtual machine
 numbers, not a timing guarantee, and not real hardware.
@@ -65,12 +71,16 @@ numbers, not a timing guarantee, and not real hardware.
 - Security code must say "no" when it does not know the state.
 - The same POSIX C code built on QNX with very small changes. The logger needs
   `-lslog2`.
+- A thread with a low priority can be starved completely. Our logger never ran
+  when the CPU was busy, so security events were not written.
+- A frozen server keeps its client waiting even with `TimerTimeout()`, so we
+  added a watchdog.
 - **[Add something you learned yourself.]**
 
 ## What's next
 
-- A QNX resource manager for status, detectors in separate processes with message
-  passing, real-time priorities, and measurements on real hardware.
+- Measurements on real hardware, a security policy (secpol), and
+  SCHED_SPORADIC.
 - Test with ArduPilot SITL, then a real Pixhawk over the radio link.
 - PX4 flight modes.
 

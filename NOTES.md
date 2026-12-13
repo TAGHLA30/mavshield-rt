@@ -6,64 +6,62 @@
 
 | Item | How |
 |---|---|
-| `make qnx` builds with qcc, no warnings | clean build |
+| `make qnx`, no warnings | clean build |
 | VM built by mkqnximage, booted with user networking, no root | scripts/qnx_vm.sh start |
-| Gateway: all detectors used by the evaluation | 75/75 attacks, 0 false alarms |
+| All detectors used by the evaluation | 75/75 attacks, 0 false alarms; again 75/75 with -m |
+| /dev/mavshield resource manager | cat during an attack; write refused |
+| Separate detector process (-m), supervisor, watchdog | SIGSEGV and SIGSTOP during a flight |
+| Operator LAND and RTL with a frozen detector | forwarded after about 0.1 s; disarm blocked |
+| Thread priorities | pidin; benchmark idle and loaded |
 | Signing (-k) | one signed flight; one unsigned command blocked |
-| slog2 logging (start, state, block events) | read with slog2info |
-| ClockCycles timer | latency run |
-| 4-test benchmark | results/qnx/BENCHMARK.md |
+| slog2, ClockCycles | slog2info, latency run |
+| 4-test benchmark | results/COMPARISON.md |
 
 ### Done and tested on Linux only
 
-Unit tests (41). This includes the safety-policy cases (operator LAND/RTL never
-blocked), bad-signature cases and old timestamps. They were not run on QNX.
+Unit tests (42), including the policy cases, bad signatures and old timestamps.
 
 ### Not done
 
-- Detectors in a separate process with MsgSend/MsgReceive, and a supervisor.
-- SCHED_SPORADIC, secpol policy.
+- secpol policy file, SCHED_SPORADIC.
 - Measurements on real hardware. ArduPilot SITL or a real drone.
 - GitHub repository, video, Devpost form.
 
 ## 2. Test results
 
-QNX 8.0 VM, end to end, 1400 critical messages per test, none lost:
+QEMU VM, not hardware. Latest runs:
 
-| Test | avg µs | p95 µs | p99 µs | max µs | Forwarded | Blocked |
-|---|---|---|---|---|---|---|
-| normal | 657.6 | 962.3 | 1354.3 | 2211.6 | 1405 | 0 |
-| high_traffic | 199.5 | 316.5 | 468.8 | 1161.6 | 42405 | 0 |
-| attack_only | - | - | - | - | 1086 | 198919 |
-| attack_normal | 252.6 | 416.3 | 656.2 | 1119.0 | 2489 | 198916 |
+- Attack evaluation: 75/75, 0 false alarms in 5 clean flights (449 messages);
+  with -m: 75/75, 0 false alarms (444 messages).
+- Inside the gateway under flood: p99 30.0 us, max 247.8 us; with -m: p99
+  52.8 us, max 263.3 us.
+- End-to-end benchmark, 3 runs each: results/COMPARISON.md. attack_normal p99:
+  790 us (one process), 994 us (-m), 227 us (Linux, no VM).
+- results/qnx/BENCHMARK.md is an older single run (before the logger thread).
+- Linux: 42 tests pass.
 
-QNX, inside the gateway: normal avg 53.6 µs, p99 151.5 µs (85 messages); flood
-avg 1.9 µs, p99 30.0 µs, max 702.5 µs (100,087 messages).
-QNX detection: 75/75; false alarms 0 in 5 clean flights (442 messages).
-
-Linux: 41 tests pass; 75/75 attacks; 0 false alarms; details in results/.
-
-### /dev/mavshield on QNX: real output (13 Dec 2026)
+### /dev/mavshield on QNX: real output (13 Dec 2026, final program, -m)
 
 Attack during the mission: forced disarm, GPS jump, log request, flood of 3000.
-Command in the VM: `ls -l /dev/mavshield; cat /dev/mavshield`, then a write.
 
 ```
-nr--r--r--  1 root root 0 2026-12-13 15:52 /dev/mavshield
+nr--r--r--  1 root root 0 2026-12-13 16:51 /dev/mavshield
 ---
-uptime_s 12
+uptime_s 11
 flight_state MISSION
-gcs_received 3038
-gcs_forwarded 186
+detector_pid 19095574
+detector_restarts 0
+gcs_received 3036
+gcs_forwarded 178
 gcs_bad 0
 gcs_dropped 0
-drone_received 237
-drone_forwarded 213
+drone_received 218
+drone_forwarded 199
 drone_bad 0
-drone_dropped 24
-blocked 2852
+drone_dropped 19
+blocked 2858
 alerts 2
-block RATE_LIMIT 2832
+block RATE_LIMIT 2838
 block FORCED_ARM_DISARM 1
 block DISARM_IN_FLIGHT 19
 alert GPS_JUMP 1
@@ -76,6 +74,36 @@ The gateway printed: `/dev/mavshield created with secpol_resmgr_attach (policy
 permissions: no)`. No security policy is loaded on this VM, so the call behaves
 like resmgr_attach(). Writing is refused by our own open handler, because file
 modes do not stop root.
+
+### Separate detector process: real output
+
+```
+[supervisor] detector started, pid 4947990
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
+[supervisor] detector pid 4947990 died (signal 11), restarting
+[supervisor] detector started, pid 5087254
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
+[supervisor] detector does not answer, killing pid 5087254
+[BLOCKED] DETECTOR_DOWN msg=76 command=400 sys=255 from 10.0.2.2:36562
+[supervisor] detector pid 5087254 died (signal 9), restarting
+[supervisor] detector started, pid 5181462
+[BLOCKED] FORCED_ARM_DISARM msg=76 command=400 sys=255 from 10.0.2.2:36562
+[quarantine] blocked=4 alerts=0
+[quarantine] FORCED_ARM_DISARM=3
+[quarantine] DETECTOR_DOWN=1
+```
+
+The first restart followed `kill -SEGV`, the second `kill -STOP`.
+
+```
+LAND with frozen detector: FORWARDED after 101 ms
+RTL with frozen detector: FORWARDED after 115 ms
+DISARM with frozen detector: blocked
+```
+
+Found while testing: TimerTimeout() did not free the forwarder from a frozen
+detector that had already received the message (REPLY blocked). The supervisor
+now watches each call and kills the detector after 100 ms.
 
 ### Thread priorities on QNX (13 Dec 2026)
 
@@ -120,6 +148,11 @@ QNX commands:
 
     . ~/qnx800/qnxsdp-env.sh
     scripts/qnx_vm.sh start | deploy | bench | eval | ssh | stop
+
+### Before pushing to GitHub
+
+- The 'author' of every commit is your Gmail address. It becomes public. To hide
+  it, set a GitHub noreply address first and tell Claude to rewrite the history.
 
 ## 4. Known limitations
 

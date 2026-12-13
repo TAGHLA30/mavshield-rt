@@ -30,14 +30,14 @@ Made by `sim/evaluate.py` and `sim/latency_test.py`. Gateway on **QNX 8.0 in QEM
 ## False positives
 
 - Clean flights (not used for training): 5, completed: 5
-- Operator messages checked: 442
+- Operator messages checked: 449
 - False alarms (blocks or alerts): **0**
 
 ## Latency per message inside the gateway (QNX 8.0 in QEMU/KVM, user networking)
 
 | Run | Messages | min µs | avg µs | p99 µs | max µs |
 |---|---|---|---|---|---|
-| Normal flight | 85 | 8.9 | 53.6 | 151.5 | 151.5 |
-| Under flood | 100,087 | 0.4 | 1.9 | 30.0 | 702.5 |
+| Normal flight | 87 | 9.5 | 56.6 | 364.8 | 364.8 |
+| Under flood | 100,085 | 0.4 | 1.9 | 30.0 | 247.8 |
 
 ![latency under flood](latency_flood.svg)

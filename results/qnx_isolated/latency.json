@@ -1,0 +1,22 @@
+{
+  "normal": {
+    "messages": 87.0,
+    "min_us": 12.1,
+    "avg_us": 70.3,
+    "p95_us": 153.3,
+    "p99_us": 172.8,
+    "max_us": 172.8,
+    "flood_sent": 0,
+    "operator_flight_ok": true
+  },
+  "flood": {
+    "messages": 100085.0,
+    "min_us": 2.3,
+    "avg_us": 12.5,
+    "p95_us": 32.2,
+    "p99_us": 52.8,
+    "max_us": 263.3,
+    "flood_sent": 100000,
+    "operator_flight_ok": true
+  }
+}

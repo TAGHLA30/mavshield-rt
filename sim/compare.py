@@ -14,6 +14,7 @@ SETUPS = [("qnx_prio", "QNX, priorities on (QEMU VM, not hardware)"),
           ("qnx_noprio", "QNX, -P 0: all threads equal (QEMU VM, not hardware)"),
           ("qnxload_prio", "QNX + 4 busy loops in the VM, priorities on"),
           ("qnxload_noprio", "QNX + 4 busy loops in the VM, -P 0"),
+          ("qnxmsg", "QNX, -m: detectors in a separate process (QEMU VM)"),
           ("linux", "Linux (same PC, no VM)")]
 TESTS = ("normal", "high_traffic", "attack_only", "attack_normal")
 
