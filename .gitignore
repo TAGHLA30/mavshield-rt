@@ -7,3 +7,6 @@ logs/*
 *.key
 *.log
 qnxvm/
+# raw samples of repeated runs: large, and the summaries are enough
+results/runs/*/benchmark_samples.csv
+results/runs/*/BENCHMARK.md

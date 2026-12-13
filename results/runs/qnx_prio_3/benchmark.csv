@@ -1,0 +1,5 @@
+test,sent,attack_sent,critical_sent,critical_received,forwarded,blocked,bad_or_dropped,not_read,min_us,avg_us,p95_us,p99_us,max_us
+normal,1406,0,1400,1400,1405,0,1,0,273.3,717.8,1015.1,1285.2,2302.8
+high_traffic,42406,0,1400,1400,42405,0,1,0,92.6,194.6,303.4,373.9,504.9
+attack_only,200006,200000,0,0,1063,198942,1,0,,,,,
+attack_normal,201406,200000,1400,1400,2476,198929,1,0,88.4,247.8,421.9,737.3,1628.3
