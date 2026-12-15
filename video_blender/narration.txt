@@ -1,15 +1,17 @@
-A drone obeys any valid command. Plain MAVLink does not check who sends it. A fake DISARM in flight can crash the drone.
+This is MAVShield-RT. A real-time security gateway that protects drones from fake commands.
 
-MAVShield-RT sits between the ground station and the drone. It checks every message: rate, flight state, replay, signature and source. Unsafe commands go to quarantine. The pilot's own LAND and RTL still pass.
+A drone obeys any valid command it receives. Plain MAVLink does not check who sends a message. So an attacker can send a fake DISARM in flight. The motors stop and the drone falls.
 
-Drone operators often use shared or radio links. A gateway keeps unsafe commands away from the autopilot. It logs every block.
+MAVShield-RT sits between the ground station and the drone. It checks every message for five things: rate, flight state, replay, signature, and source. Normal messages like heartbeat and takeoff pass. When the fake DISARM arrives in flight, the gateway blocks it and moves it to quarantine. The drone keeps flying. The pilot's own LAND command still passes.
 
-QNX gives real-time priorities, isolated processes and a system logger. The safety thread runs at priority 20.
+Drone operators often use shared or radio links. A gateway keeps unsafe commands away from the autopilot. It logs every block, and it keeps emergency commands working.
 
-Without protection, a fake DISARM crashes the simulated drone.
+QNX gives us real-time priorities, isolated processes, and a system logger. The safety thread runs at priority twenty.
 
-On QNX, the same attack is blocked. The drone keeps flying. Inside QNX: the resource manager, slog2 and priorities.
+Here is the unprotected setup. A plain relay forwards everything between the ground station and the simulated drone. The drone takes off and flies its mission. Now the attacker sends a fake DISARM. The relay passes it on, the motors stop, and the simulated drone crashes. No check, no warning. That is the risk.
 
-A frozen detector froze the gateway. A watchdog restarts it in 100 milliseconds.
+Now the same flight goes through MAVShield-RT on QNX. The fake DISARM arrives and is blocked. The drone keeps flying and lands normally. Inside the QNX machine, the resource manager, dev mavshield, shows the counters. The system logger, slog two, records the blocked command. And pidin shows the real-time priorities.
 
-75 of 75 attacks detected. 0 false alarms in 5 clean flights. QEMU virtual machine, our own simulator. Tested only on a simulator. Next: real drone hardware.
+Now we test a failure. We freeze the detector process with kill minus STOP. The gateway notices that the detector no longer answers. A watchdog kills it, and the supervisor starts a new detector in about a tenth of a second. The simulated flight then finishes normally. Without the watchdog, the frozen detector froze the whole gateway.
+
+Seventy-five of seventy-five attacks detected, zero false alarms in five clean flights. With a busy CPU, priorities keep latency at 0.26 milliseconds, not 8.8 seconds. QEMU virtual machine, our own simulator, not real hardware.
