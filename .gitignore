@@ -12,3 +12,11 @@ results/runs/*/benchmark_samples.csv
 results/runs/*/BENCHMARK.md
 results/final/runs/*/benchmark_samples.csv
 results/final/runs/*/BENCHMARK.md
+
+video_blender/out/
+video_blender/clips/
+video_blender/audio/
+video_blender/voice/
+video_blender/.venv-tts/
+*.blend1
+video_blender/scene.blend

@@ -1,0 +1,15 @@
+A drone obeys any valid command. Plain MAVLink does not check who sends it. A fake DISARM in flight can crash the drone.
+
+MAVShield-RT sits between the ground station and the drone. It checks every message: rate, flight state, replay, signature and source. Unsafe commands go to quarantine. The pilot's own LAND and RTL still pass.
+
+Drone operators often use shared or radio links. A gateway keeps unsafe commands away from the autopilot. It logs every block.
+
+QNX gives real-time priorities, isolated processes and a system logger. The safety thread runs at priority 20.
+
+Without protection, a fake DISARM crashes the simulated drone.
+
+On QNX, the same attack is blocked. The drone keeps flying. Inside QNX: the resource manager, slog2 and priorities.
+
+A frozen detector froze the gateway. A watchdog restarts it in 100 milliseconds.
+
+75 of 75 attacks detected. 0 false alarms in 5 clean flights. QEMU virtual machine, our own simulator. Tested only on a simulator. Next: real drone hardware.
