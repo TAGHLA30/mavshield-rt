@@ -1,5 +1,4 @@
-MAVShield-RT video (2:58). Blender 5.3 + Piper voice. Big files are not in git.
-
+MAVShield-RT video (2:58). Blender 5.3 + Piper voice. Big files are not in git. 
 1. YOUR CLIPS: put 3 screen recordings in clips/ named
      01_no_protection.mp4   slot 1:20-1:35 (15 s)
      02_qnx_blocked.mp4     slot 1:35-2:20 (45 s)
